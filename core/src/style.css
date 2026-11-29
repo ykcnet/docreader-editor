@@ -416,6 +416,32 @@ textarea {
   font-variant-numeric: tabular-nums;
 }
 
+/* XLSX 儲存格編輯 */
+.odf-table td.editable {
+  cursor: pointer;
+}
+
+.odf-table td.editable:hover {
+  background: #232a35;
+}
+
+.odf-table td.changed {
+  background: #2b3524;
+  box-shadow: inset 0 0 0 1px #4c7a3f;
+}
+
+#cell-input {
+  width: 100%;
+  background: #12151a;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 9px 10px;
+  font: inherit;
+  font-size: 15px;
+  min-height: 40px;
+}
+
 .odf-slide {
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -438,6 +464,46 @@ textarea {
 .odf-slide p:first-of-type {
   font-size: 16px;
   font-weight: 600;
+}
+
+.odf-slide p.editable-text {
+  cursor: pointer;
+  border-radius: 6px;
+  padding: 2px 4px;
+  margin-left: -4px;
+}
+
+.odf-slide p.editable-text:hover {
+  background: #232a35;
+}
+
+.odf-slide p.editable-text.changed {
+  background: #2b3524;
+  box-shadow: inset 0 0 0 1px #4c7a3f;
+}
+
+/* ---------- XLSX ---------- */
+
+.xlsx-view {
+  display: none;
+  overflow: auto;
+  padding: 10px 12px 32px;
+}
+
+.workspace[data-mode="xlsx"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.workspace[data-mode="xlsx"] > textarea,
+.workspace[data-mode="xlsx"] > .preview,
+.workspace[data-mode="xlsx"] > .pdf-view,
+.workspace[data-mode="xlsx"] > .docx-view,
+.workspace[data-mode="xlsx"] > .odf-view {
+  display: none;
+}
+
+.workspace[data-mode="xlsx"] .xlsx-view {
+  display: block;
 }
 
 /* ---------- DOCX 段落編輯 ---------- */

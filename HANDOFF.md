@@ -47,6 +47,11 @@ TXT 與 MD 的「開啟 → 編輯 → 存回原檔」、PDF 閱讀，在 Window
 | Android ODT 閱讀 | 通過（標題層級、空格、實體）| `docs/evidence/and-53-odt-fixed.png` |
 | Android ODS 閱讀 | 通過（工作表分頁、數值靠右）| `docs/evidence/and-54-ods.png` |
 | Windows ODP 閱讀 | 通過（投影片卡片）| `docs/evidence/win-odp.png` |
+| XLSX 單元測試 | 6/6 | `cargo test --manifest-path core/crates/xlsx-io/Cargo.toml` |
+| PPTX 單元測試 | 3/3 | `cargo test --manifest-path core/crates/pptx-text/Cargo.toml` |
+| Android XLSX 編輯 → 存回 | Excel 開啟無修復，A2 = 999 | `and-59`、`and-63`、`and-64`、`xlsx-edited-dump.txt` |
+| Android ODT 段落編輯 → 存回 | 986 B、XML 合法、其他段落不變 | `and-68-odt-fixed.png`、`sample-odt-edited.odt` |
+| Android PPTX 文字替換 → 存回 | PowerPoint 開啟無修復、第 1 張內文更新 | `and-73`、`pptx-edited-dump.txt` |
 | Android 系統列 inset 修正 | 通過，狀態列不再與內容重疊 | `docs/evidence/and-23-top-crop.png` |
 
 **位元組驗證**：Big5 檔插入一個 `Z` 後存檔，54 → 55 bytes，

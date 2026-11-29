@@ -75,9 +75,22 @@
       <div class="pdf-view" id="pdf-view"></div>
       <div class="docx-view" id="docx-view"></div>
       <div class="odf-view" id="odf-view"></div>
+      <div class="xlsx-view" id="xlsx-view"></div>
     </main>
 
     <section class="log" id="log" aria-live="polite"></section>
+
+    <div class="annot-modal" id="cell-modal" hidden>
+      <div class="annot-card">
+        <h2 id="cell-title">編輯儲存格</h2>
+        <input id="cell-input" type="text" autocomplete="off" />
+        <div class="annot-actions">
+          <span class="spacer"></span>
+          <button id="cell-cancel" type="button">取消</button>
+          <button id="cell-save" type="button" class="primary">套用</button>
+        </div>
+      </div>
+    </div>
 
     <div class="annot-modal" id="annot-modal" hidden>
       <div class="annot-card">

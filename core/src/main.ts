@@ -22,10 +22,22 @@ import initDocx, {
 import initOdf, {
   odf_kind,
   odt_paragraphs_js,
+  odt_replace_paragraph_js,
   ods_sheets_js,
   odp_slides_js,
+  odp_replace_text_js,
   version as odfVersion,
 } from "../pkg/odf-read/odf-read";
+import initPptx, {
+  pptx_slides,
+  pptx_replace_text,
+  version as pptxVersion,
+} from "../pkg/pptx-text/pptx-text";
+import initXlsx, {
+  xlsx_sheets,
+  xlsx_set_cell,
+  version as xlsxVersion,
+} from "../pkg/xlsx-io/xlsx-io";
 import { confirmOpen, createGateway, displayName } from "./io/gateway";
 import {
   contextFor,
@@ -40,7 +52,7 @@ import {
 } from "./annotations/annotations";
 import type { PdfMode, PdfViewer } from "./viewers/pdf";
 
-type DocKind = "txt" | "md" | "pdf" | "docx" | "odf";
+type DocKind = "txt" | "md" | "pdf" | "docx" | "odf" | "xlsx" | "pptx";
 type ViewMode = "edit" | "preview";
 
 interface DocxParagraph {
@@ -84,6 +96,7 @@ const viewToggle = $<HTMLElement>("view-toggle");
 const pdfView = $<HTMLElement>("pdf-view");
 const docxView = $<HTMLElement>("docx-view");
 const odfView = $<HTMLElement>("odf-view");
+const xlsxView = $<HTMLElement>("xlsx-view");
 const pdfControls = $<HTMLElement>("pdf-controls");
 const pdfPageInput = $<HTMLInputElement>("pdf-page-input");
 const pdfPageTotal = $<HTMLElement>("pdf-page-total");
@@ -101,6 +114,39 @@ let autoFit = true;
 /** DOCX：原始位元組與段落模型 */
 let docxBytes: Uint8Array | null = null;
 let docxParagraphs: DocxParagraph[] = [];
+
+/** ODT 段落編輯（沿用 DOCX 的段落 UI） */
+let odfBytes: Uint8Array | null = null;
+let paragraphDocKind: "docx" | "odt" = "docx";
+
+/** XLSX：原始位元組與儲存格模型 */interface XCell {
+  text: string;
+  kind: string;
+  original: string;
+}
+interface XSheet {
+  name: string;
+  rows: XCell[][];
+}
+let xlsxBytes: Uint8Array | null = null;
+let xlsxSheets: XSheet[] = [];
+let activeSheet = 0;
+let cellEdit: { sheet: number; row: number; col: number } | null = null;
+
+/** 投影片（ODP / PPTX）文字編輯 */
+interface SlideText {
+  text: string;
+  original: string;
+}
+interface SlideModel {
+  index: number;
+  name: string;
+  texts: SlideText[];
+}
+let slideKind: "odp" | "pptx" | null = null;
+let slideBytes: Uint8Array | null = null;
+let slideModel: SlideModel[] = [];
+let slideEdit: { slide: number; text: number } | null = null;
 
 /** PDF 標註 */
 let annotCtx: AnnotContext | null = null;
@@ -129,6 +175,8 @@ function fmtSize(n: number): string {
 function detectKind(name: string): DocKind {
   if (/\.pdf$/i.test(name)) return "pdf";
   if (/\.docx$/i.test(name)) return "docx";
+  if (/\.pptx$/i.test(name)) return "pptx";
+  if (/\.(xlsx|xlsm)$/i.test(name)) return "xlsx";
   if (/\.(odt|ott|ods|ots|odp|otp)$/i.test(name)) return "odf";
   if (/\.(md|markdown|mdown|mkd)$/i.test(name)) return "md";
   return "txt";
@@ -142,9 +190,13 @@ function refreshInfo(): void {
         ? "Word 文件"
         : state.kind === "odf"
           ? "LibreOffice"
-          : state.kind === "md"
-            ? "Markdown"
-            : "純文字";
+          : state.kind === "xlsx"
+            ? "Excel"
+            : state.kind === "pptx"
+              ? "PowerPoint"
+              : state.kind === "md"
+                ? "Markdown"
+                : "純文字";
   const plain = state.kind === "txt" || state.kind === "md";
   $("info-name").textContent = state.name || "尚未開啟檔案";
   $("info-kind").textContent = state.name ? label : "";
@@ -161,36 +213,44 @@ function refreshInfo(): void {
     ? `${fmtSize(state.size)}${extra}${state.dirty ? " → 已修改" : ""}`
     : "";
   $("info-dirty").textContent = state.dirty ? "●" : "";
-  btnSave.disabled = !state.name || state.kind === "pdf" || state.kind === "odf";
+  btnSave.disabled =
+    !state.name ||
+    state.kind === "pdf" ||
+    (state.kind === "odf" && paragraphDocKind !== "odt" && slideKind !== "odp");
   btnSaveAs.disabled = !state.name;
   document.title = `${state.dirty ? "*" : ""}${state.name || "DocReader Editor"}`;
 }
 
-function setKind(kind: DocKind): void {
+function setKind(kind: DocKind, render: DocKind = kind): void {
   const previous = state.kind;
   state.kind = kind;
-  workspace.dataset.mode = kind;
-  viewToggle.hidden = kind !== "md";
-  pdfControls.hidden = kind !== "pdf";
+  workspace.dataset.mode = render;
+  viewToggle.hidden = render !== "md";
+  pdfControls.hidden = render !== "pdf";
 
-  if (kind !== "pdf" && previous === "pdf") {
+  if (render !== "pdf" && previous === "pdf") {
     viewer?.destroy();
     viewer = null;
   }
 
-  if (kind === "md") {
+  if (render === "md") {
     setView("edit");
     renderPreview();
   } else {
     preview.replaceChildren();
   }
 
-  if (kind !== "docx") {
+  if (render !== "docx") {
     docxBytes = null;
     docxParagraphs = [];
   }
-  if (kind !== "odf") {
+  if (render !== "odf") {
     odfView.replaceChildren();
+  }
+  if (render !== "xlsx") {
+    xlsxBytes = null;
+    xlsxSheets = [];
+    xlsxView.replaceChildren();
   }
 }
 
@@ -369,6 +429,7 @@ async function openDocx(file: {
   try {
     const list = list_paragraphs(file.bytes);
     docxBytes = file.bytes;
+    paragraphDocKind = "docx";
     docxParagraphs = (list as DocxParagraph[]).map((p) => ({
       index: p.index,
       text: p.text,
@@ -390,7 +451,49 @@ async function openDocx(file: {
   }
 }
 
+async function saveOdt(forceAs: boolean): Promise<void> {
+  if (!odfBytes) return;
+  try {
+    let bytes = odfBytes;
+    let applied = 0;
+    for (const p of docxParagraphs) {
+      if (p.text !== p.original) {
+        bytes = odt_replace_paragraph_js(bytes, p.index, p.text);
+        applied++;
+      }
+    }
+    if (applied === 0 && !forceAs) {
+      log("沒有變更，未寫入檔案");
+      return;
+    }
+    const target = await gateway.save(state.path, state.name, bytes, forceAs);
+    if (target === null) {
+      log("已取消存檔");
+      return;
+    }
+    if (target) {
+      state.path = target;
+      if (forceAs) state.name = displayName(target);
+    }
+    odfBytes = bytes;
+    for (const p of docxParagraphs) p.original = p.text;
+    state.size = bytes.length;
+    state.dirty = false;
+    refreshInfo();
+    log(
+      `已存檔 ${state.name} — ${fmtSize(bytes.length)}，更新 ${applied} 段${gateway.kind === "browser" ? "（瀏覽器僅能下載副本）" : ""}`,
+      "ok",
+    );
+  } catch (e) {
+    log(`存檔失敗：${String(e)}`, "err");
+  }
+}
+
 async function saveDocx(forceAs: boolean): Promise<void> {
+  if (paragraphDocKind === "odt") {
+    await saveOdt(forceAs);
+    return;
+  }
   if (!docxBytes) return;
   try {
     let bytes = docxBytes;
@@ -639,11 +742,52 @@ async function openOdf(file: {
     state.name = file.name;
     state.size = file.bytes.length;
     state.dirty = false;
+
+    if (kindName === "text") {
+      // ODT：借用 DOCX 的段落編輯 UI（可改段落文字）
+      const paras = odt_paragraphs_js(file.bytes) as OdtPara[];
+      setKind("odf", "docx");
+      odfBytes = file.bytes;
+      paragraphDocKind = "odt";
+      docxParagraphs = paras.map((p) => ({
+        index: p.index,
+        text: p.text,
+        original: p.text,
+      }));
+      renderDocxList();
+      refreshInfo();
+      log(
+        `開啟 ${file.name} — ${fmtSize(file.bytes.length)}（ODT，共 ${paras.length} 段，可編輯段落）`,
+        "ok",
+      );
+      return;
+    }
+
+    if (kindName === "presentation") {
+      // ODP：投影片文字可編輯
+      const slides = odp_slides_js(file.bytes) as OdpSlide[];
+      setKind("odf", "odf");
+      slideKind = "odp";
+      slideBytes = file.bytes;
+      slideModel = slides.map((s) => ({
+        index: s.index,
+        name: s.name,
+        texts: s.texts.map((t) => ({ text: t, original: t })),
+      }));
+      renderSlides();
+      refreshInfo();
+      log(
+        `開啟 ${file.name} — ${fmtSize(file.bytes.length)}（ODP，共 ${slides.length} 張，可編輯文字）`,
+        "ok",
+      );
+      return;
+    }
+
     setKind("odf");
     renderOdf(kindName, file.bytes);
     refreshInfo();
     log(
-      `開啟 ${file.name} — ${fmtSize(file.bytes.length)}（${kindName === "text" ? "ODT" : kindName === "spreadsheet" ? "ODS" : kindName === "presentation" ? "ODP" : "未知"}，唯讀）`,
+      `開啟 ${file.name} — ${fmtSize(file.bytes.length)}（${kindName === "spreadsheet" ? "ODS" : "未知"}，唯讀）`,
       "ok",
     );
   } catch (e) {
@@ -747,6 +891,344 @@ function renderOdf(kindName: string, bytes: Uint8Array): void {
   odfView.textContent = "（不支援的 OpenDocument 類型）";
 }
 
+// ---------- XLSX ----------
+
+async function openXlsx(file: {
+  path: string;
+  name: string;
+  bytes: Uint8Array;
+}): Promise<void> {
+  try {
+    const sheets = xlsx_sheets(file.bytes) as XSheet[];
+    xlsxBytes = file.bytes;
+    xlsxSheets = sheets.map((s) => ({
+      name: s.name,
+      rows: s.rows.map((row) =>
+        row.map((c) => ({ text: c.text, kind: c.kind, original: c.text })),
+      ),
+    }));
+    activeSheet = 0;
+    state.path = file.path || null;
+    state.name = file.name;
+    state.size = file.bytes.length;
+    state.dirty = false;
+    setKind("xlsx");
+    renderXlsx();
+    refreshInfo();
+    log(
+      `開啟 ${file.name} — ${fmtSize(file.bytes.length)}，${xlsxSheets.length} 個工作表（可編輯儲存格）`,
+      "ok",
+    );
+  } catch (e) {
+    log(`XLSX 開啟失敗：${String(e)}`, "err");
+  }
+}
+
+function renderXlsx(): void {
+  const frag = document.createDocumentFragment();
+
+  if (xlsxSheets.length > 1) {
+    const tabs = document.createElement("div");
+    tabs.className = "odf-tabs";
+    xlsxSheets.forEach((s, i) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "odf-tab" + (i === activeSheet ? " active" : "");
+      b.dataset.sheet = String(i);
+      b.textContent = s.name;
+      tabs.appendChild(b);
+    });
+    frag.appendChild(tabs);
+  }
+
+  const holder = document.createElement("div");
+  const sheet = xlsxSheets[activeSheet];
+  if (!sheet || !sheet.rows.length) {
+    holder.textContent = "（空白工作表）";
+    xlsxView.replaceChildren(frag, holder);
+    return;
+  }
+
+  const table = document.createElement("table");
+  table.className = "odf-table";
+  sheet.rows.forEach((row, r) => {
+    const tr = document.createElement("tr");
+    row.forEach((cell, c) => {
+      const td = document.createElement("td");
+      td.className = "editable";
+      if (cell.kind === "number") td.classList.add("num");
+      if (cell.text !== cell.original) td.classList.add("changed");
+      td.dataset.sheet = String(activeSheet);
+      td.dataset.row = String(r);
+      td.dataset.col = String(c);
+      td.textContent = cell.text;
+      tr.appendChild(td);
+    });
+    table.appendChild(tr);
+  });
+  holder.appendChild(table);
+  frag.appendChild(holder);
+  xlsxView.replaceChildren(frag);
+}
+
+function openCellEditor(sheet: number, row: number, col: number): void {
+  const cell = xlsxSheets[sheet]?.rows[row]?.[col];
+  if (!cell) return;
+  cellEdit = { sheet, row, col };
+  const a1 = `${String.fromCharCode(65 + (col % 26))}${row + 1}`;
+  $("cell-title").textContent = `編輯儲存格 ${a1}（${xlsxSheets[sheet].name}）`;
+  $<HTMLInputElement>("cell-input").value = cell.text;
+  $("cell-modal").hidden = false;
+  const input = $<HTMLInputElement>("cell-input");
+  input.focus();
+  input.select();
+}
+
+function closeCellEditor(): void {
+  $("cell-modal").hidden = true;
+  cellEdit = null;
+}
+
+async function saveXlsx(forceAs: boolean): Promise<void> {
+  if (!xlsxBytes) return;
+  try {
+    let bytes = xlsxBytes;
+    let applied = 0;
+    for (const sheet of xlsxSheets) {
+      for (let r = 0; r < sheet.rows.length; r++) {
+        for (let c = 0; c < sheet.rows[r].length; c++) {
+          const cell = sheet.rows[r][c];
+          if (cell.text !== cell.original) {
+            bytes = xlsx_set_cell(bytes, sheet.name, r, c, cell.text);
+            applied++;
+          }
+        }
+      }
+    }
+    if (applied === 0 && !forceAs) {
+      log("沒有變更，未寫入檔案");
+      return;
+    }
+    const target = await gateway.save(state.path, state.name, bytes, forceAs);
+    if (target === null) {
+      log("已取消存檔");
+      return;
+    }
+    if (target) {
+      state.path = target;
+      if (forceAs) state.name = displayName(target);
+    }
+    xlsxBytes = bytes;
+    for (const sheet of xlsxSheets) {
+      for (const row of sheet.rows) {
+        for (const cell of row) cell.original = cell.text;
+      }
+    }
+    state.size = bytes.length;
+    state.dirty = false;
+    refreshInfo();
+    renderXlsx();
+    log(
+      `已存檔 ${state.name} — ${fmtSize(bytes.length)}，更新 ${applied} 個儲存格${gateway.kind === "browser" ? "（瀏覽器僅能下載副本）" : ""}`,
+      "ok",
+    );
+  } catch (e) {
+    log(`存檔失敗：${String(e)}`, "err");
+  }
+}
+
+odfView.addEventListener("click", (e) => {
+  const target = e.target as HTMLElement;
+  const el = target.closest(".editable-text") as HTMLElement | null;
+  if (el) {
+    openSlideEditor(Number(el.dataset.slide), Number(el.dataset.text));
+  }
+});
+xlsxView.addEventListener("click", (e) => {  const target = e.target as HTMLElement;
+  const tab = target.closest(".odf-tab") as HTMLElement | null;
+  if (tab) {
+    activeSheet = Number(tab.dataset.sheet);
+    renderXlsx();
+    return;
+  }
+  const td = target.closest("td[data-row]") as HTMLElement | null;
+  if (td) {
+    openCellEditor(
+      Number(td.dataset.sheet),
+      Number(td.dataset.row),
+      Number(td.dataset.col),
+    );
+  }
+});
+
+$("cell-save").addEventListener("click", () => {
+  const value = $<HTMLInputElement>("cell-input").value;
+
+  if (slideEdit) {
+    const item = slideModel[slideEdit.slide]?.texts[slideEdit.text];
+    if (item) item.text = value;
+    state.dirty = slideModel.some((s) =>
+      s.texts.some((t) => t.text !== t.original),
+    );
+    slideEdit = null;
+    closeCellEditor();
+    refreshInfo();
+    renderSlides();
+    return;
+  }
+
+  if (!cellEdit) {
+    closeCellEditor();
+    return;
+  }
+  const cell = xlsxSheets[cellEdit.sheet]?.rows[cellEdit.row]?.[cellEdit.col];
+  if (cell) {
+    cell.text = value;
+    cell.kind = /^-?\d+(\.\d+)?$/.test(value.trim()) ? "number" : "string";
+  }
+  state.dirty = xlsxSheets.some((s) =>
+    s.rows.some((row) => row.some((c) => c.text !== c.original)),
+  );
+  closeCellEditor();
+  refreshInfo();
+  renderXlsx();
+});
+
+$("cell-cancel").addEventListener("click", () => {
+  slideEdit = null;
+  closeCellEditor();
+});
+$<HTMLInputElement>("cell-input").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    $("cell-save").click();
+  } else if (e.key === "Escape") {
+    e.preventDefault();
+    closeCellEditor();
+  }
+});
+
+// ---------- 投影片（ODP / PPTX）文字編輯 ----------
+
+function renderSlides(): void {
+  const frag = document.createDocumentFragment();
+  for (const slide of slideModel) {
+    const card = document.createElement("div");
+    card.className = "odf-slide";
+
+    const title = document.createElement("div");
+    title.className = "odf-slide-title";
+    title.textContent = `${slide.index + 1}. ${slide.name}`;
+    card.appendChild(title);
+
+    slide.texts.forEach((t, ti) => {
+      const p = document.createElement("p");
+      p.className = "editable-text";
+      p.dataset.slide = String(slide.index);
+      p.dataset.text = String(ti);
+      if (t.text !== t.original) p.classList.add("changed");
+      p.textContent = t.text || "（空白）";
+      card.appendChild(p);
+    });
+
+    frag.appendChild(card);
+  }
+  odfView.replaceChildren(frag);
+}
+
+function openSlideEditor(slide: number, text: number): void {
+  const item = slideModel[slide]?.texts[text];
+  if (!item) return;
+  slideEdit = { slide, text };
+  $("cell-title").textContent = `編輯第 ${slide + 1} 張投影片的文字`;
+  $<HTMLInputElement>("cell-input").value = item.text;
+  $("cell-modal").hidden = false;
+  const input = $<HTMLInputElement>("cell-input");
+  input.focus();
+  input.select();
+}
+
+async function saveSlides(forceAs: boolean): Promise<void> {
+  if (!slideBytes || !slideKind) return;
+  try {
+    let bytes = slideBytes;
+    let applied = 0;
+    for (const slide of slideModel) {
+      for (let t = 0; t < slide.texts.length; t++) {
+        const item = slide.texts[t];
+        if (item.text !== item.original) {
+          bytes =
+            slideKind === "odp"
+              ? odp_replace_text_js(bytes, slide.index, t, item.text)
+              : pptx_replace_text(bytes, slide.index, t, item.text);
+          applied++;
+        }
+      }
+    }
+    if (applied === 0 && !forceAs) {
+      log("沒有變更，未寫入檔案");
+      return;
+    }
+    const target = await gateway.save(state.path, state.name, bytes, forceAs);
+    if (target === null) {
+      log("已取消存檔");
+      return;
+    }
+    if (target) {
+      state.path = target;
+      if (forceAs) state.name = displayName(target);
+    }
+    slideBytes = bytes;
+    for (const slide of slideModel) {
+      for (const item of slide.texts) item.original = item.text;
+    }
+    state.size = bytes.length;
+    state.dirty = false;
+    refreshInfo();
+    renderSlides();
+    log(
+      `已存檔 ${state.name} — ${fmtSize(bytes.length)}，更新 ${applied} 段文字${gateway.kind === "browser" ? "（瀏覽器僅能下載副本）" : ""}`,
+      "ok",
+    );
+  } catch (e) {
+    log(`存檔失敗：${String(e)}`, "err");
+  }
+}
+
+async function openPptx(file: {
+  path: string;
+  name: string;
+  bytes: Uint8Array;
+}): Promise<void> {
+  try {
+    const list = pptx_slides(file.bytes) as {
+      index: number;
+      path: string;
+      texts: string[];
+    }[];
+    setKind("pptx", "odf");
+    slideKind = "pptx";
+    slideBytes = file.bytes;
+    slideModel = list.map((s) => ({
+      index: s.index,
+      name: `投影片 ${s.index + 1}`,
+      texts: s.texts.map((t) => ({ text: t, original: t })),
+    }));
+    state.path = file.path || null;
+    state.name = file.name;
+    state.size = file.bytes.length;
+    state.dirty = false;
+    renderSlides();
+    refreshInfo();
+    log(
+      `開啟 ${file.name} — ${fmtSize(file.bytes.length)}，共 ${list.length} 張（可編輯文字）`,
+      "ok",
+    );
+  } catch (e) {
+    log(`PPTX 開啟失敗：${String(e)}`, "err");
+  }
+}
+
 function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {  if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
   return true;
@@ -781,6 +1263,14 @@ async function handleOpenedFile(file: {
     await openOdf(file);
     return;
   }
+  if (kind === "xlsx") {
+    await openXlsx(file);
+    return;
+  }
+  if (kind === "pptx") {
+    await openPptx(file);
+    return;
+  }
 
   const result = detect_and_decode(file.bytes);
   editor.value = result.text;
@@ -802,9 +1292,24 @@ async function handleOpenedFile(file: {
 }
 
 async function saveFile(forceAs: boolean): Promise<void> {
-  if (!state.name || state.kind === "pdf" || state.kind === "odf") return;
+  if (!state.name || state.kind === "pdf") return;
+  if (state.kind === "odf" && paragraphDocKind !== "odt" && slideKind !== "odp")
+    return;
   if (state.kind === "docx") {
     await saveDocx(forceAs);
+    return;
+  }
+  // ODT 的段落在 state.kind 仍是 "odf"，必須明確導到段落存檔
+  if (state.kind === "odf" && paragraphDocKind === "odt") {
+    await saveDocx(forceAs);
+    return;
+  }
+  if (state.kind === "xlsx") {
+    await saveXlsx(forceAs);
+    return;
+  }
+  if (state.kind === "pptx" || slideKind === "odp") {
+    await saveSlides(forceAs);
     return;
   }
   try {
@@ -1277,8 +1782,10 @@ async function boot(): Promise<void> {
     await initMdrender();
     await initDocx();
     await initOdf();
+    await initXlsx();
+    await initPptx();
     log(
-      `WASM 核心載入完成（textcodec v${textcodecVersion()}、mdrender v${mdrenderVersion()}、docx v${docxVersion()}、odf v${odfVersion()}）`,
+      `WASM 核心載入完成（textcodec v${textcodecVersion()}、mdrender v${mdrenderVersion()}、docx v${docxVersion()}、odf v${odfVersion()}、xlsx v${xlsxVersion()}、pptx v${pptxVersion()}）`,
       "ok",
     );
   } catch (e) {

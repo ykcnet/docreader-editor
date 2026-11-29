@@ -446,6 +446,183 @@ fn collect_all_paragraphs(inner: &str) -> Vec<String> {
     out
 }
 
+// ---------- ODT 編輯 ----------
+
+fn escape_xml(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+/// 找出第 n 個 `text:p` / `text:h` 的（開始標籤結束, 結束標籤開始）。
+fn paragraph_span(xml: &str, index: u32) -> Option<(usize, usize)> {
+    let mut seen = 0u32;
+    let mut i = 0usize;
+    while let Some(rel) = xml[i..].find('<') {
+        let start = i + rel;
+        let tag_end = find_tag_end(xml, start);
+        let tag = &xml[start..tag_end];
+        let name = tag_name(tag);
+        if (name == "text:p" || name == "text:h") && !tag.trim_end().ends_with("/>") {
+            let close_tag = format!("</{name}>");
+            if let Some(close_rel) = xml[tag_end..].find(&close_tag) {
+                if seen == index {
+                    return Some((tag_end, tag_end + close_rel));
+                }
+                seen += 1;
+                i = tag_end + close_rel + close_tag.len();
+                continue;
+            }
+        }
+        i = tag_end;
+    }
+    None
+}
+
+/// 把第 `index` 段（`text:p` / `text:h`）的內容換成純文字，回傳新的 odt bytes。
+pub fn odt_replace_paragraph(bytes: &[u8], index: u32, text: &str) -> Result<Vec<u8>, String> {
+    let xml = read_entry(bytes, CONTENT_XML)?;
+    let (start, end) = paragraph_span(&xml, index)
+        .ok_or_else(|| format!("找不到第 {index} 段（共 {} 段）", odt_paragraphs(bytes).map(|v| v.len()).unwrap_or(0)))?;
+
+    let mut updated = String::with_capacity(xml.len() + text.len());
+    updated.push_str(&xml[..start]);
+    updated.push_str(&escape_xml(text));
+    updated.push_str(&xml[end..]);
+
+    rebuild_zip(bytes, &updated)
+}
+
+fn rebuild_zip(bytes: &[u8], content_xml: &str) -> Result<Vec<u8>, String> {
+    use std::io::Write;
+    use zip::write::SimpleFileOptions;
+    use zip::{CompressionMethod, ZipWriter};
+
+    let mut archive =
+        ZipArchive::new(Cursor::new(bytes)).map_err(|e| format!("不是有效的 ZIP：{e}"))?;
+    let mut out = Cursor::new(Vec::with_capacity(bytes.len() + content_xml.len()));
+    {
+        let mut writer = ZipWriter::new(&mut out);
+        for i in 0..archive.len() {
+            let mut entry = archive
+                .by_index(i)
+                .map_err(|e| format!("讀取 ZIP 成員失敗：{e}"))?;
+            let name = entry.name().to_string();
+
+            // mimetype 必須是第一個且不壓縮
+            let options = if name == "mimetype" {
+                SimpleFileOptions::default().compression_method(CompressionMethod::Stored)
+            } else {
+                SimpleFileOptions::default().compression_method(CompressionMethod::Deflated)
+            };
+
+            if entry.is_dir() {
+                writer
+                    .add_directory(name, options)
+                    .map_err(|e| format!("寫入目錄失敗：{e}"))?;
+                continue;
+            }
+            writer
+                .start_file(name.clone(), options)
+                .map_err(|e| format!("建立 ZIP 成員失敗：{e}"))?;
+            if name == CONTENT_XML {
+                writer
+                    .write_all(content_xml.as_bytes())
+                    .map_err(|e| format!("寫入 content.xml 失敗：{e}"))?;
+            } else {
+                let mut buf = Vec::with_capacity(entry.size() as usize);
+                entry
+                    .read_to_end(&mut buf)
+                    .map_err(|e| format!("讀取 ZIP 成員失敗：{e}"))?;
+                writer
+                    .write_all(&buf)
+                    .map_err(|e| format!("寫入 ZIP 成員失敗：{e}"))?;
+            }
+        }
+        writer.finish().map_err(|e| format!("完成 ZIP 失敗：{e}"))?;
+    }
+    Ok(out.into_inner())
+}
+
+/// 找出第 n 個 `draw:page` 的內容範圍。
+fn slide_span(xml: &str, index: u32) -> Option<(usize, usize)> {
+    let mut seen = 0u32;
+    let mut i = 0usize;
+    while let Some(rel) = xml[i..].find('<') {
+        let start = i + rel;
+        let tag_end = find_tag_end(xml, start);
+        let tag = &xml[start..tag_end];
+        if tag_name(tag) == "draw:page" && !tag.trim_end().ends_with("/>") {
+            if let Some(close_rel) = xml[tag_end..].find("</draw:page>") {
+                if seen == index {
+                    return Some((tag_end, tag_end + close_rel));
+                }
+                seen += 1;
+                i = tag_end + close_rel + "</draw:page>".len();
+                continue;
+            }
+        }
+        i = tag_end;
+    }
+    None
+}
+
+/// 把某張投影片內第 `text_index` 個文字段落換成新內容。
+pub fn odp_replace_text(
+    bytes: &[u8],
+    slide_index: u32,
+    text_index: u32,
+    text: &str,
+) -> Result<Vec<u8>, String> {
+    let xml = read_entry(bytes, CONTENT_XML)?;
+    let (slide_start, slide_end) = slide_span(&xml, slide_index)
+        .ok_or_else(|| format!("找不到第 {slide_index} 張投影片"))?;
+
+    let inner = &xml[slide_start..slide_end];
+    let mut seen = 0u32;
+    let mut i = 0usize;
+    let mut replaced: Option<(usize, usize)> = None;
+    while let Some(rel) = inner[i..].find('<') {
+        let start = i + rel;
+        let tag_end = find_tag_end(inner, start);
+        let tag = &inner[start..tag_end];
+        let name = tag_name(tag);
+        if (name == "text:p" || name == "text:h") && !tag.trim_end().ends_with("/>") {
+            let close_tag = format!("</{name}>");
+            if let Some(close_rel) = inner[tag_end..].find(&close_tag) {
+                if seen == text_index {
+                    replaced = Some((tag_end, tag_end + close_rel));
+                    break;
+                }
+                seen += 1;
+                i = tag_end + close_rel + close_tag.len();
+                continue;
+            }
+        }
+        i = tag_end;
+    }
+
+    let (start, end) = replaced.ok_or_else(|| {
+        format!("第 {slide_index} 張投影片沒有第 {text_index} 個文字段落")
+    })?;
+
+    let mut updated = String::with_capacity(xml.len() + text.len());
+    updated.push_str(&xml[..slide_start + start]);
+    updated.push_str(&escape_xml(text));
+    updated.push_str(&xml[slide_start + end..]);
+
+    rebuild_zip(bytes, &updated)
+}
+
 // ---------- WASM ----------
 
 #[wasm_bindgen]
@@ -480,6 +657,25 @@ pub fn odp_slides_js(bytes: &[u8]) -> Result<JsValue, JsValue> {
 #[wasm_bindgen]
 pub fn version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
+}
+
+#[wasm_bindgen]
+pub fn odt_replace_paragraph_js(
+    bytes: &[u8],
+    index: u32,
+    text: &str,
+) -> Result<Vec<u8>, JsValue> {
+    odt_replace_paragraph(bytes, index, text).map_err(|e| JsValue::from_str(&e))
+}
+
+#[wasm_bindgen]
+pub fn odp_replace_text_js(
+    bytes: &[u8],
+    slide: u32,
+    text_index: u32,
+    text: &str,
+) -> Result<Vec<u8>, JsValue> {
+    odp_replace_text(bytes, slide, text_index, text).map_err(|e| JsValue::from_str(&e))
 }
 
 #[cfg(test)]
@@ -628,5 +824,48 @@ mod tests {
     #[test]
     fn rejects_non_zip() {
         assert!(odt_paragraphs(b"not a zip").is_err());
+    }
+
+    #[test]
+    fn replaces_only_target_paragraph() {
+        let src = build_odf("application/vnd.oasis.opendocument.text", ODT);
+        let before = odt_paragraphs(&src).unwrap();
+        let updated = odt_replace_paragraph(&src, 1, "替換後的第二段 & < >").unwrap();
+        let after = odt_paragraphs(&updated).unwrap();
+
+        assert_eq!(before.len(), after.len(), "段落數不應改變");
+        assert_eq!(after[1].text, "替換後的第二段 & < >");
+        for (i, p) in before.iter().enumerate() {
+            if i == 1 {
+                continue;
+            }
+            assert_eq!(p.text, after[i].text, "第 {i} 段被意外修改");
+        }
+    }
+
+    #[test]
+    fn keeps_mimetype_stored() {
+        let src = build_odf("application/vnd.oasis.opendocument.text", ODT);
+        let updated = odt_replace_paragraph(&src, 0, "x").unwrap();
+        let mut archive = ZipArchive::new(Cursor::new(updated.as_slice())).unwrap();
+        let first = archive.by_index(0).unwrap();
+        assert_eq!(first.name(), "mimetype");
+        assert_eq!(first.compression(), zip::CompressionMethod::Stored);
+    }
+
+    #[test]
+    fn out_of_range_paragraph_errors() {
+        let src = build_odf("application/vnd.oasis.opendocument.text", ODT);
+        assert!(odt_replace_paragraph(&src, 99, "x").is_err());
+    }
+
+    #[test]
+    fn replaces_slide_text_only() {
+        let src = build_odf("application/vnd.oasis.opendocument.presentation", ODP);
+        let updated = odp_replace_text(&src, 0, 1, "新的副標題").unwrap();
+        let slides = odp_slides(&updated).unwrap();
+        assert_eq!(slides[0].texts[0], "封面：DocReader ODP");
+        assert_eq!(slides[0].texts[1], "新的副標題");
+        assert_eq!(slides[1].texts[0], "第二頁內容");
     }
 }
