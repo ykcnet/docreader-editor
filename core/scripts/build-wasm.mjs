@@ -9,7 +9,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
-const CRATES = ["textcodec", "mdrender"];
+const CRATES = ["textcodec", "mdrender", "docx-text"];
 
 const candidates = [
   "M:\\dev\\tools\\wasm-pack\\wasm-pack.exe",

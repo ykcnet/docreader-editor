@@ -40,8 +40,26 @@ quick-xml 的 `Reader`/`Writer` 會重排屬性與空白，整份 XML 都會變�
 | **Word 開啟** | **成功，無「修復」提示** |
 | 檔案大小 | 14,899 → 12,513 bytes（重新壓縮造成，內容無損）|
 
-證據：`docs/evidence/sample-edited.docx`、`docx-original-dump.txt`、
-`docx-edited-dump.txt`（由 Word COM 讀回，確認樣式與文字）
+### Android 端到端（方案 A UI）
+
+| 步驟 | 結果 |
+|---|---|
+| SAF 開檔 | 成功（需在 plugin 的 MIME 清單加入 docx 型別）|
+| 段落清單 | 5 段全部正確顯示 |
+| 點段落編輯 | 就地變成 textarea，游標自動置於句尾 |
+| 套用 | 段落文字更新、狀態列出現「已修改」|
+| 存回原檔 | 成功（12,445 bytes，「更新 1 段」）|
+| Word 讀回 | 段落 2 變成 `... together. EDITED`，樣式與其他段落不變 |
+
+證據：`docs/evidence/sample-edited.docx`、`sample-android-edited.docx`、
+`docx-original-dump.txt`、`docx-edited-dump.txt`、`docx-android-dump.txt`
+
+## UI 設計（方案 A）
+
+- 開啟 .docx 後顯示段落清單（編號 + 文字）
+- 點任一段落 → 該列就地變成 `<textarea>`，附「套用／取消」
+- Ctrl+Enter 套用、Esc 取消
+- 存檔時只把「有改動的段落」依次套用回原始 bytes，再交給 SAF 寫回
 
 ## 已知限制
 

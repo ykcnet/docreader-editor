@@ -14,11 +14,22 @@ import initMdrender, {
   render_markdown,
   version as mdrenderVersion,
 } from "../pkg/mdrender/mdrender";
+import initDocx, {
+  list_paragraphs,
+  replace_paragraph_text,
+  version as docxVersion,
+} from "../pkg/docx-text/docx-text";
 import { confirmOpen, createGateway, displayName } from "./io/gateway";
 import type { PdfMode, PdfViewer } from "./viewers/pdf";
 
-type DocKind = "txt" | "md" | "pdf";
+type DocKind = "txt" | "md" | "pdf" | "docx";
 type ViewMode = "edit" | "preview";
+
+interface DocxParagraph {
+  index: number;
+  text: string;
+  original: string;
+}
 
 /** PDF 超過這個大小就先提醒使用者 */
 const LARGE_PDF_BYTES = 100 * 1024 * 1024;
@@ -53,6 +64,7 @@ const preview = $<HTMLElement>("preview");
 const workspace = $<HTMLElement>("workspace");
 const viewToggle = $<HTMLElement>("view-toggle");
 const pdfView = $<HTMLElement>("pdf-view");
+const docxView = $<HTMLElement>("docx-view");
 const pdfControls = $<HTMLElement>("pdf-controls");
 const pdfPageInput = $<HTMLInputElement>("pdf-page-input");
 const pdfPageTotal = $<HTMLElement>("pdf-page-total");
@@ -66,6 +78,10 @@ const logEl = $<HTMLElement>("log");
 const gateway = createGateway();
 let viewer: PdfViewer | null = null;
 let autoFit = true;
+
+/** DOCX：原始位元組與段落模型 */
+let docxBytes: Uint8Array | null = null;
+let docxParagraphs: DocxParagraph[] = [];
 
 function log(msg: string, kind: "ok" | "err" | "" = ""): void {
   const line = document.createElement("div");
@@ -83,23 +99,34 @@ function fmtSize(n: number): string {
 
 function detectKind(name: string): DocKind {
   if (/\.pdf$/i.test(name)) return "pdf";
+  if (/\.docx$/i.test(name)) return "docx";
   if (/\.(md|markdown|mdown|mkd)$/i.test(name)) return "md";
   return "txt";
 }
 
 function refreshInfo(): void {
   const label =
-    state.kind === "pdf" ? "PDF" : state.kind === "md" ? "Markdown" : "純文字";
+    state.kind === "pdf"
+      ? "PDF"
+      : state.kind === "docx"
+        ? "Word 文件"
+        : state.kind === "md"
+          ? "Markdown"
+          : "純文字";
+  const plain = state.kind === "txt" || state.kind === "md";
   $("info-name").textContent = state.name || "尚未開啟檔案";
   $("info-kind").textContent = state.name ? label : "";
   $("info-encoding").textContent =
-    !state.name || state.kind === "pdf"
+    !state.name || !plain
       ? ""
       : `${state.encoding}${state.bom ? " (BOM)" : ""}`;
-  $("info-eol").textContent =
-    state.name && state.kind !== "pdf" ? state.eol : "";
+  $("info-eol").textContent = state.name && plain ? state.eol : "";
+  const extra =
+    state.kind === "docx" && docxParagraphs.length
+      ? ` · ${docxParagraphs.length} 段`
+      : "";
   $("info-size").textContent = state.name
-    ? `${fmtSize(state.size)}${state.dirty ? " → 已修改" : ""}`
+    ? `${fmtSize(state.size)}${extra}${state.dirty ? " → 已修改" : ""}`
     : "";
   $("info-dirty").textContent = state.dirty ? "●" : "";
   btnSave.disabled = !state.name || state.kind === "pdf";
@@ -124,6 +151,11 @@ function setKind(kind: DocKind): void {
     renderPreview();
   } else {
     preview.replaceChildren();
+  }
+
+  if (kind !== "docx") {
+    docxBytes = null;
+    docxParagraphs = [];
   }
 }
 
@@ -217,8 +249,181 @@ async function openPdf(file: {
   }
 }
 
-function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.length !== b.length) return false;
+// ---------- DOCX ----------
+
+function renderDocxList(editing: number | null = null): void {
+  const hint = document.createElement("div");
+  hint.className = "docx-hint";
+  hint.textContent = `共 ${docxParagraphs.length} 段；點段落即可編輯，套用後要記得存檔。`;
+
+  const frag = document.createDocumentFragment();
+  frag.appendChild(hint);
+
+  for (const p of docxParagraphs) {
+    const item = document.createElement("div");
+    item.className = `docx-item${editing === p.index ? " editing" : ""}`;
+    item.dataset.index = String(p.index);
+
+    const idx = document.createElement("span");
+    idx.className = "docx-idx";
+    idx.textContent = String(p.index + 1);
+    item.appendChild(idx);
+
+    if (editing === p.index) {
+      const ta = document.createElement("textarea");
+      ta.className = "docx-input";
+      ta.value = p.text;
+      ta.spellcheck = false;
+      item.appendChild(ta);
+
+      const actions = document.createElement("div");
+      actions.className = "docx-actions";
+      const apply = document.createElement("button");
+      apply.type = "button";
+      apply.className = "primary";
+      apply.dataset.act = "apply";
+      apply.textContent = "套用";
+      const cancel = document.createElement("button");
+      cancel.type = "button";
+      cancel.dataset.act = "cancel";
+      cancel.textContent = "取消";
+      actions.append(apply, cancel);
+      item.appendChild(actions);
+
+      queueMicrotask(() => {
+        ta.focus();
+        ta.setSelectionRange(ta.value.length, ta.value.length);
+      });
+    } else {
+      const text = document.createElement("div");
+      text.className = "docx-text";
+      text.textContent = p.text;
+      item.appendChild(text);
+    }
+
+    frag.appendChild(item);
+  }
+
+  docxView.replaceChildren(frag);
+}
+
+function docxHasChanges(): boolean {
+  return docxParagraphs.some((p) => p.text !== p.original);
+}
+
+async function openDocx(file: {
+  path: string;
+  name: string;
+  bytes: Uint8Array;
+}): Promise<void> {
+  try {
+    const list = list_paragraphs(file.bytes);
+    docxBytes = file.bytes;
+    docxParagraphs = (list as DocxParagraph[]).map((p) => ({
+      index: p.index,
+      text: p.text,
+      original: p.text,
+    }));
+    state.path = file.path || null;
+    state.name = file.name;
+    state.size = file.bytes.length;
+    state.dirty = false;
+    setKind("docx");
+    renderDocxList();
+    refreshInfo();
+    log(
+      `開啟 ${file.name} — ${fmtSize(file.bytes.length)}，共 ${list.length} 段`,
+      "ok",
+    );
+  } catch (e) {
+    log(`DOCX 開啟失敗：${String(e)}`, "err");
+  }
+}
+
+async function saveDocx(forceAs: boolean): Promise<void> {
+  if (!docxBytes) return;
+  try {
+    let bytes = docxBytes;
+    let applied = 0;
+    for (const p of docxParagraphs) {
+      if (p.text !== p.original) {
+        bytes = replace_paragraph_text(bytes, p.index, p.text);
+        applied++;
+      }
+    }
+    if (applied === 0 && !forceAs) {
+      log("沒有變更，未寫入檔案");
+      return;
+    }
+    const target = await gateway.save(state.path, state.name, bytes, forceAs);
+    if (target === null) {
+      log("已取消存檔");
+      return;
+    }
+    if (target) {
+      state.path = target;
+      if (forceAs) state.name = displayName(target);
+    }
+    docxBytes = bytes;
+    for (const p of docxParagraphs) p.original = p.text;
+    state.size = bytes.length;
+    state.dirty = false;
+    refreshInfo();
+    log(
+      `已存檔 ${state.name} — ${fmtSize(bytes.length)}，更新 ${applied} 段${gateway.kind === "browser" ? "（瀏覽器僅能下載副本）" : ""}`,
+      "ok",
+    );
+  } catch (e) {
+    log(`存檔失敗：${String(e)}`, "err");
+  }
+}
+
+docxView.addEventListener("click", (e) => {
+  const target = e.target as HTMLElement;
+  const item = target.closest(".docx-item") as HTMLElement | null;
+  if (!item) return;
+  const index = Number(item.dataset.index);
+  const act = target.dataset.act;
+
+  if (act === "apply") {
+    const ta = item.querySelector("textarea");
+    const p = docxParagraphs.find((x) => x.index === index);
+    if (ta && p) {
+      p.text = ta.value;
+      state.dirty = docxHasChanges();
+      refreshInfo();
+    }
+    renderDocxList();
+    return;
+  }
+
+  if (act === "cancel") {
+    renderDocxList();
+    return;
+  }
+
+  if (!item.classList.contains("editing")) {
+    renderDocxList(index);
+  }
+});
+
+docxView.addEventListener("keydown", (e) => {
+  const ta = e.target as HTMLElement;
+  if (!ta.classList.contains("docx-input")) return;
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    const item = ta.closest(".docx-item") as HTMLElement | null;
+    const apply = item?.querySelector<HTMLButtonElement>('[data-act="apply"]');
+    apply?.click();
+  } else if (e.key === "Escape") {
+    e.preventDefault();
+    const item = ta.closest(".docx-item") as HTMLElement | null;
+    const cancel = item?.querySelector<HTMLButtonElement>('[data-act="cancel"]');
+    cancel?.click();
+  }
+});
+
+function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {  if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
   return true;
 }
@@ -231,6 +436,10 @@ async function openFile(): Promise<void> {
     const kind = detectKind(file.name);
     if (kind === "pdf") {
       await openPdf(file);
+      return;
+    }
+    if (kind === "docx") {
+      await openDocx(file);
       return;
     }
 
@@ -258,6 +467,10 @@ async function openFile(): Promise<void> {
 
 async function saveFile(forceAs: boolean): Promise<void> {
   if (!state.name || state.kind === "pdf") return;
+  if (state.kind === "docx") {
+    await saveDocx(forceAs);
+    return;
+  }
   try {
     const bytes = encode_with(editor.value, state.encoding, state.bom, state.eol);
     const target = await gateway.save(state.path, state.name, bytes, forceAs);
@@ -574,8 +787,9 @@ async function boot(): Promise<void> {
   try {
     await initTextcodec();
     await initMdrender();
+    await initDocx();
     log(
-      `WASM 核心載入完成（textcodec v${textcodecVersion()}、mdrender v${mdrenderVersion()}）`,
+      `WASM 核心載入完成（textcodec v${textcodecVersion()}、mdrender v${mdrenderVersion()}、docx v${docxVersion()}）`,
       "ok",
     );
   } catch (e) {

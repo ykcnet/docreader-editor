@@ -37,6 +37,8 @@ class SafDocumentPlugin(private val activity: Activity) : Plugin(activity) {
         "text/markdown",
         "text/csv",
         "application/pdf",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/zip",
         "application/octet-stream"
       )
     )

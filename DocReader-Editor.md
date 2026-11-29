@@ -29,7 +29,7 @@
 | TXT | 直接顯示 | 完整編輯；編碼偵測（UTF-8 / Big5 / GB18030）與換行、BOM 原樣保留 | **Rust `encoding_rs` → WASM**（已完成）|
 | MD | 預覽 | 左右分欄編輯 + 即時預覽（手機為編輯／預覽切換） | **Rust `pulldown-cmark` → WASM**（已完成）|
 | PDF | 閱讀、縮放、搜尋 | 註解、螢光筆、手寫、簽名（疊加層，不改內文） | **PDF.js 6（閱讀＋文字層＋搜尋已完成）** + `lopdf`（標註待做）|
-| DOCX | 轉 HTML 顯示 | 文字節點就地修改（不做 WYSIWYG 全文重排）；存回 DOCX | `mammoth.js`（讀）+ `quick-xml` + `zip`（就地改 XML）|
+| DOCX | 段落清單顯示 | 段落文字就地修改；存回 DOCX（保留樣式與其他段落） | **Rust `zip` + XML 掃描 → WASM**（已完成）|
 | XLSX | 表格顯示、切換工作表 | 改儲存格值、增刪列；公式只顯示快取結果 | `calamine` + `umya-spreadsheet`（Rust）|
 | PPTX | 大綱 + 內嵌圖片 + 備忘稿 | 替換既有文字框內容、調整頁面順序 | `quick-xml` + `zip`（不自製版面渲染器）|
 
@@ -112,7 +112,7 @@ DocReader-Editor/
 | 1 | TXT 編碼核心（Rust WASM）+ Android SAF 寫回 | ✅ 完成 |
 | 2 | MD 預覽與編輯 | ✅ 完成 |
 | 3 | PDF 閱讀 + sidecar 標註 | 閱讀 ✅／標註未開始 |
-| 4 | DOCX 閱讀 + 文字節點就地編輯 | 未開始 |
+| 4 | DOCX 閱讀 + 文字節點就地編輯 | ✅ 完成（段落層級）|
 | 5 | XLSX 閱讀 + 儲存格編輯 | 未開始 |
 | 6 | PPTX 大綱閱讀 + 文字替換 + 頁序 | 未開始 |
 | 7 | 打包、檔案關聯、簽章、更新機制 | 未開始 |
