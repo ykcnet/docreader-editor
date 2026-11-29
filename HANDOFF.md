@@ -3,28 +3,33 @@
 - 更新日期：2026-11-29
 - 專案根目錄：`M:\dev\projects\DocReader-Editor`
 
-## 目前狀態：階段 0 與階段 1 完成
+## 目前狀態：階段 0 / 1 / 2 完成
 
-TXT 的「開啟 → 編輯 → 存回原檔」在 Windows 與 Android 都已在實機驗證通過。
+TXT 與 MD 的「開啟 → 編輯 → 存回原檔」在 Windows 與 Android 都已在實機驗證通過。
 
 ### [已做] 架構
 
 - Tauri 2 單一外殼同時支援 Windows 與 Android（Capacitor 不採用）
 - Rust `textcodec` crate 編成 WASM：UTF-8 / Big5 / GB18030 偵測、BOM 與換行保留
+- Rust `mdrender` crate 編成 WASM：Markdown → HTML（GFM 表格式子集，raw HTML 轉義）
 - 檔案存取走 `core/src/io/gateway.ts` 抽象（Tauri / 瀏覽器兩種實作）
 - 自製 `src-tauri/plugins/saf-document/`：解決官方 dialog plugin 無法寫回原檔的問題
-- 決策文件：`docs/adr-0001-shell-and-rust-core.md`
+- 決策文件：`docs/adr-0001-shell-and-rust-core.md`、`docs/adr-0002-markdown.md`
 
 ### [證據] 驗證結果
 
 | 項目 | 結果 | 證據 |
 |---|---|---|
 | 編碼核心單元測試 | 5/5 | `cargo test --manifest-path core/crates/textcodec/Cargo.toml` |
-| WebView 自我測試 | 4/4 | `docs/evidence/core-dom.html` |
+| Markdown 單元測試 | 8/8 | `cargo test --manifest-path core/crates/mdrender/Cargo.toml` |
+| WebView 自我測試 | 8/8（4 編碼 + 4 Markdown）| `docs/evidence/core-dom-md.html` |
 | Windows 啟動 | 通過 | `docs/evidence/win-spike.png` |
 | Android 啟動 + 自我測試 | 4/4 | `docs/evidence/and-01-boot.png` |
 | Android SAF 開檔（Big5/CRLF） | 通過，檔名正確 | `docs/evidence/and-12-opened-plugin.png` |
 | Android 存回原檔 | 通過 | `docs/evidence/and-14-saved.png` |
+| Android MD 編輯模式 | 通過（編輯／預覽切換出現）| `docs/evidence/and-18-md-reopened.png` |
+| Android MD 預覽 | 通過（標題、清單、表格、程式碼）| `docs/evidence/and-19-md-preview.png`、`and-20-md-preview-scroll.png` |
+| Android raw HTML 轉義 | 通過（`<script>` 顯示為文字）| `docs/evidence/and-21-md-xss.png` |
 
 **位元組驗證**：Big5 檔插入一個 `Z` 後存檔，54 → 55 bytes，
 前 23 bytes 與後 31 bytes 與原檔完全一致，CRLF 未變（「不破壞原檔」成立）。

@@ -27,7 +27,7 @@
 | 格式 | 閱讀 | 輕量編輯範圍 | 引擎 |
 |---|---|---|---|
 | TXT | 直接顯示 | 完整編輯；編碼偵測（UTF-8 / Big5 / GB18030）與換行、BOM 原樣保留 | **Rust `encoding_rs` → WASM**（已完成）|
-| MD | 預覽 | 左右分欄編輯 + 即時預覽 | `pulldown-cmark`（Rust）或 marked.js |
+| MD | 預覽 | 左右分欄編輯 + 即時預覽（手機為編輯／預覽切換） | **Rust `pulldown-cmark` → WASM**（已完成）|
 | PDF | 閱讀、縮放、搜尋 | 註解、螢光筆、手寫、簽名（疊加層，不改內文） | PDF.js（讀）+ `lopdf`（寫）|
 | DOCX | 轉 HTML 顯示 | 文字節點就地修改（不做 WYSIWYG 全文重排）；存回 DOCX | `mammoth.js`（讀）+ `quick-xml` + `zip`（就地改 XML）|
 | XLSX | 表格顯示、切換工作表 | 改儲存格值、增刪列；公式只顯示快取結果 | `calamine` + `umya-spreadsheet`（Rust）|
@@ -51,6 +51,8 @@
   另提供「匯出已燒錄 PDF」。
 - **編碼**：Big5 / GB18030 以 U+FFFD 數量啟發式判斷，少數短檔案可能誤判，
   UI 需顯示判定結果並允許手動切換。
+- **Markdown**：原始 HTML 一律轉義顯示（安全性考量，見 ADR-0002）。
+  不支援內嵌 iframe、`style`、語法高亮。
 
 ### 平台限制（Android SAF）
 
@@ -107,7 +109,7 @@ DocReader-Editor/
 |---|---|---|
 | 0 | 骨架：Tauri 2 雙平台可開檔存檔、`FileGateway` 抽象、建置管線 | ✅ 雙平台皆通 |
 | 1 | TXT 編碼核心（Rust WASM）+ Android SAF 寫回 | ✅ 完成 |
-| 2 | MD 預覽與編輯 | 未開始 |
+| 2 | MD 預覽與編輯 | ✅ 完成 |
 | 3 | PDF 閱讀 + sidecar 標註 | 未開始 |
 | 4 | DOCX 閱讀 + 文字節點就地編輯 | 未開始 |
 | 5 | XLSX 閱讀 + 儲存格編輯 | 未開始 |

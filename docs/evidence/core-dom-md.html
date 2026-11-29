@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>DocReader Editor</title>
+    <script type="module" crossorigin="" src="/assets/index-BeuM-K4L.js"></script>
+    <link rel="stylesheet" crossorigin="" href="/assets/index-4Y1FXrAB.css">
+  </head>
+  <body>
+    <header class="toolbar">
+      <span class="brand">DocReader</span>
+      <button id="btn-open" type="button">開啟</button>
+      <button id="btn-save" type="button" disabled="">存檔</button>
+      <button id="btn-saveas" type="button" disabled="">另存</button>
+      <button id="btn-test" type="button">自我測試</button>
+      <div class="view-toggle" id="view-toggle" hidden="">
+        <button type="button" data-view="edit" class="active">編輯</button>
+        <button type="button" data-view="preview">預覽</button>
+      </div>
+    </header>
+
+    <div class="infobar" id="infobar">
+      <span id="info-name">尚未開啟檔案</span>
+      <span id="info-kind"></span>
+      <span id="info-encoding"></span>
+      <span id="info-eol"></span>
+      <span id="info-size"></span>
+      <span id="info-dirty" class="dirty"></span>
+    </div>
+
+    <main class="workspace" id="workspace" data-mode="txt" data-view="edit">
+      <textarea id="editor" spellcheck="false" placeholder="按「開啟」選擇檔案（.txt / .md）"></textarea>
+      <div class="preview markdown-body" id="preview"></div>
+    </main>
+
+    <section class="log" id="log" aria-live="polite"><div class="ok">[下午12:09:58] 自我測試 8/8 通過</div><div class="ok">[下午12:09:58]   ✔ Markdown raw HTML 轉義</div><div class="ok">[下午12:09:58]   ✔ Markdown 任務清單</div><div class="ok">[下午12:09:58]   ✔ Markdown 表格</div><div class="ok">[下午12:09:58]   ✔ Markdown 標題與段落</div><div class="ok">[下午12:09:58]   ✔ 編碼 Big5 / CRLF</div><div class="ok">[下午12:09:58]   ✔ 編碼 UTF-8 / BOM</div><div class="ok">[下午12:09:58]   ✔ 編碼 UTF-8 / CRLF</div><div class="ok">[下午12:09:58]   ✔ 編碼 UTF-8 / LF</div><div>[下午12:09:58] WASM textcodec v0.1.0 / mdrender v0.1.0，外殼 browser</div><div>[下午12:09:58] 外殼：browser（可用「自我測試」驗證核心）</div><div class="ok">[下午12:09:58] WASM 核心載入完成（textcodec v0.1.0、mdrender v0.1.0）</div></section>
+
+  
+
+</body></html>

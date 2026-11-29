@@ -1,16 +1,27 @@
-// 階段 0/1 spike：驗證「Tauri 外殼（含 Android SAF）+ Rust WASM 編碼核心」
-// 能否完成 開檔 → 編輯 → 存回原檔，且位元組層面只改動被編輯的內容。
+// DocReader spike：驗證 Tauri 外殼（含 Android SAF）+ Rust WASM 核心。
+//
+// 目前支援：
+// - TXT：編碼偵測（UTF-8 / Big5 / GB18030）、BOM 與換行保留
+// - MD：編輯 + 即時預覽（Rust pulldown-cmark，raw HTML 轉義）
 
-import init, {
+import initTextcodec, {
   detect_and_decode,
   encode_with,
-  version as wasmVersion,
-} from "../pkg/textcodec";
+  version as textcodecVersion,
+} from "../pkg/textcodec/textcodec";
+import initMdrender, {
+  render_markdown,
+  version as mdrenderVersion,
+} from "../pkg/mdrender/mdrender";
 import { createGateway, displayName } from "./io/gateway";
+
+type DocKind = "txt" | "md";
+type ViewMode = "edit" | "preview";
 
 interface DocState {
   path: string | null;
   name: string;
+  kind: DocKind;
   encoding: string;
   bom: boolean;
   eol: string;
@@ -21,6 +32,7 @@ interface DocState {
 const state: DocState = {
   path: null,
   name: "",
+  kind: "txt",
   encoding: "UTF-8",
   bom: false,
   eol: "LF",
@@ -32,6 +44,9 @@ const $ = <T extends HTMLElement>(id: string): T =>
   document.getElementById(id) as T;
 
 const editor = $<HTMLTextAreaElement>("editor");
+const preview = $<HTMLElement>("preview");
+const workspace = $<HTMLElement>("workspace");
+const viewToggle = $<HTMLElement>("view-toggle");
 const btnOpen = $<HTMLButtonElement>("btn-open");
 const btnSave = $<HTMLButtonElement>("btn-save");
 const btnSaveAs = $<HTMLButtonElement>("btn-saveas");
@@ -54,8 +69,17 @@ function fmtSize(n: number): string {
   return `${(n / 1024 / 1024).toFixed(2)} MB`;
 }
 
+function isMarkdownName(name: string): boolean {
+  return /\.(md|markdown|mdown|mkd)$/i.test(name);
+}
+
 function refreshInfo(): void {
   $("info-name").textContent = state.name || "尚未開啟檔案";
+  $("info-kind").textContent = state.name
+    ? state.kind === "md"
+      ? "Markdown"
+      : "純文字"
+    : "";
   $("info-encoding").textContent = state.name
     ? `${state.encoding}${state.bom ? " (BOM)" : ""}`
     : "";
@@ -67,6 +91,43 @@ function refreshInfo(): void {
   btnSave.disabled = !state.name;
   btnSaveAs.disabled = !state.name;
   document.title = `${state.dirty ? "*" : ""}${state.name || "DocReader Editor"}`;
+}
+
+function setKind(kind: DocKind): void {
+  state.kind = kind;
+  workspace.dataset.mode = kind;
+  viewToggle.hidden = kind !== "md";
+  if (kind === "md") {
+    setView("edit");
+    renderPreview();
+  } else {
+    preview.replaceChildren();
+  }
+}
+
+function setView(view: ViewMode): void {
+  workspace.dataset.view = view;
+  for (const btn of viewToggle.querySelectorAll("button")) {
+    btn.classList.toggle("active", btn.dataset.view === view);
+  }
+  if (view === "preview") renderPreview();
+}
+
+let previewTimer: number | undefined;
+
+function schedulePreview(): void {
+  if (state.kind !== "md") return;
+  window.clearTimeout(previewTimer);
+  previewTimer = window.setTimeout(renderPreview, 150);
+}
+
+function renderPreview(): void {
+  if (state.kind !== "md") return;
+  try {
+    preview.innerHTML = render_markdown(editor.value);
+  } catch (e) {
+    log(`預覽渲染失敗：${String(e)}`, "err");
+  }
 }
 
 function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
@@ -88,6 +149,7 @@ async function openFile(): Promise<void> {
     state.eol = result.eol;
     state.size = file.bytes.length;
     state.dirty = false;
+    setKind(isMarkdownName(file.name) ? "md" : "txt");
     refreshInfo();
     log(
       `開啟 ${file.name} — ${fmtSize(file.bytes.length)}, 編碼 ${result.encoding}` +
@@ -119,13 +181,16 @@ async function saveFile(forceAs: boolean): Promise<void> {
     state.size = bytes.length;
     state.dirty = false;
     refreshInfo();
-    log(`已存檔 ${state.name} — ${fmtSize(bytes.length)}${gateway.kind === "browser" ? "（瀏覽器僅能下載副本）" : ""}`, "ok");
+    log(
+      `已存檔 ${state.name} — ${fmtSize(bytes.length)}${gateway.kind === "browser" ? "（瀏覽器僅能下載副本）" : ""}`,
+      "ok",
+    );
   } catch (e) {
     log(`存檔失敗：${String(e)}`, "err");
   }
 }
 
-interface TestCase {
+interface CodecCase {
   label: string;
   bytes: number[];
   expectText: string;
@@ -137,7 +202,7 @@ interface TestCase {
 // Big5：「中文測試\r\n第二行」的位元組
 const BIG5_SAMPLE = [0xa4, 0xa4, 0xa4, 0xe5, 0xb4, 0xfa, 0xb8, 0xd5, 0x0d, 0x0a, 0xb2, 0xc4, 0xa4, 0x47, 0xa6, 0xe6];
 
-const CASES: TestCase[] = [
+const CODEC_CASES: CodecCase[] = [
   {
     label: "UTF-8 / LF",
     bytes: [...new TextEncoder().encode("第一行\n第二行\n")],
@@ -172,10 +237,47 @@ const CASES: TestCase[] = [
   },
 ];
 
+interface MarkdownCase {
+  label: string;
+  src: string;
+  must: string[];
+  mustNot: string[];
+}
+
+const MARKDOWN_CASES: MarkdownCase[] = [
+  {
+    label: "標題與段落",
+    src: "# 標題\n\n內文",
+    must: ["<h1>標題</h1>", "<p>內文</p>"],
+    mustNot: [],
+  },
+  {
+    label: "表格",
+    src: "| a | b |\n|---|---|\n| 1 | 2 |",
+    must: ["<table>", "<td>1</td>"],
+    mustNot: [],
+  },
+  {
+    label: "任務清單",
+    src: "- [x] 完成\n- [ ] 未完成",
+    must: ["type=\"checkbox\"", "checked"],
+    mustNot: [],
+  },
+  {
+    label: "raw HTML 轉義",
+    src: "<script>alert(1)</script>",
+    must: ["&lt;script&gt;"],
+    mustNot: ["<script"],
+  },
+];
+
 function runSelfTest(): void {
-  log(`WASM textcodec v${wasmVersion()}，外殼 ${gateway.kind}`);
+  log(
+    `WASM textcodec v${textcodecVersion()} / mdrender v${mdrenderVersion()}，外殼 ${gateway.kind}`,
+  );
+
   let pass = 0;
-  for (const c of CASES) {
+  for (const c of CODEC_CASES) {
     const src = new Uint8Array(c.bytes);
     try {
       const r = detect_and_decode(src);
@@ -188,19 +290,45 @@ function runSelfTest(): void {
       if (r.bom !== c.expectBom) problems.push(`BOM=${r.bom}`);
 
       const back = encode_with(r.text, r.encoding, r.bom, r.eol);
-      if (!bytesEqual(back, src)) problems.push(`回存位元組不符(${back.length}/${src.length})`);
+      if (!bytesEqual(back, src)) {
+        problems.push(`回存位元組不符(${back.length}/${src.length})`);
+      }
 
       if (problems.length === 0) {
         pass++;
-        log(`  ✔ ${c.label}`, "ok");
+        log(`  ✔ 編碼 ${c.label}`, "ok");
       } else {
-        log(`  ✘ ${c.label} — ${problems.join(", ")}`, "err");
+        log(`  ✘ 編碼 ${c.label} — ${problems.join(", ")}`, "err");
       }
     } catch (e) {
-      log(`  ✘ ${c.label} — 例外：${String(e)}`, "err");
+      log(`  ✘ 編碼 ${c.label} — 例外：${String(e)}`, "err");
     }
   }
-  log(`自我測試 ${pass}/${CASES.length} 通過`, pass === CASES.length ? "ok" : "err");
+
+  for (const c of MARKDOWN_CASES) {
+    try {
+      const html = render_markdown(c.src);
+      const missing = c.must.filter((m) => !html.includes(m));
+      const leaked = c.mustNot.filter((m) => html.includes(m));
+      if (missing.length === 0 && leaked.length === 0) {
+        pass++;
+        log(`  ✔ Markdown ${c.label}`, "ok");
+      } else {
+        const detail = [
+          missing.length ? `缺少 ${missing.join("/")}` : "",
+          leaked.length ? `不該出現 ${leaked.join("/")}` : "",
+        ]
+          .filter(Boolean)
+          .join(", ");
+        log(`  ✘ Markdown ${c.label} — ${detail}`, "err");
+      }
+    } catch (e) {
+      log(`  ✘ Markdown ${c.label} — 例外：${String(e)}`, "err");
+    }
+  }
+
+  const total = CODEC_CASES.length + MARKDOWN_CASES.length;
+  log(`自我測試 ${pass}/${total} 通過`, pass === total ? "ok" : "err");
 }
 
 editor.addEventListener("input", () => {
@@ -208,6 +336,13 @@ editor.addEventListener("input", () => {
     state.dirty = true;
     refreshInfo();
   }
+  schedulePreview();
+});
+
+viewToggle.addEventListener("click", (e) => {
+  const btn = (e.target as HTMLElement).closest("button");
+  const view = btn?.dataset.view as ViewMode | undefined;
+  if (view) setView(view);
 });
 
 btnOpen.addEventListener("click", () => void openFile());
@@ -221,13 +356,18 @@ window.addEventListener("beforeunload", (e) => {
 
 async function boot(): Promise<void> {
   refreshInfo();
+  setKind("txt");
   try {
-    await init();
-    log(`WASM 核心載入完成（textcodec v${wasmVersion()}）`, "ok");
+    await initTextcodec();
+    await initMdrender();
+    log(
+      `WASM 核心載入完成（textcodec v${textcodecVersion()}、mdrender v${mdrenderVersion()}）`,
+      "ok",
+    );
   } catch (e) {
     log(`WASM 載入失敗：${String(e)}`, "err");
   }
-  log(`外殼：${gateway.kind}（可用「自我測試」驗證編碼核心）`);
+  log(`外殼：${gateway.kind}（可用「自我測試」驗證核心）`);
   runSelfTest();
 }
 
