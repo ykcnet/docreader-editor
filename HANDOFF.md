@@ -36,6 +36,7 @@ TXT 與 MD 的「開啟 → 編輯 → 存回原檔」、PDF 閱讀，在 Window
 | Android PDF 單頁 + 縮放 + 頁碼 | 通過（80%、3/3）| `docs/evidence/and-29-pdf-single-zoom.png` |
 | Android PDF 連續捲動頁碼同步 | 通過（捲到第 2 頁顯示 2/3）| `docs/evidence/and-30-pdf-scroll.png` |
 | Android PDF 放大後水平平移 | 通過（101%，可左右拖動）| `docs/evidence/and-32-pdf-hscroll2.png` |
+| Android PDF 文字層與搜尋 | 通過（"PDF" 5 筆，↑↓ 跳頁高亮）| `docs/evidence/and-38-dbg-after.png`、`and-39-search-next.png` |
 | Android 系統列 inset 修正 | 通過，狀態列不再與內容重疊 | `docs/evidence/and-23-top-crop.png` |
 
 **位元組驗證**：Big5 檔插入一個 `Z` 後存檔，54 → 55 bytes，

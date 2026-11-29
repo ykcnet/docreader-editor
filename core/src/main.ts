@@ -182,6 +182,8 @@ async function openPdf(file: {
   state.dirty = false;
   setKind("pdf");
   refreshInfo();
+  pdfSearch.value = "";
+  pdfSearchCount.textContent = "";
 
   const started = performance.now();
   try {
@@ -194,10 +196,15 @@ async function openPdf(file: {
         onScale: (scale) =>
           updatePdfControls(viewer?.page ?? 1, viewer?.total ?? 0, scale),
         onError: (message) => log(message, "err"),
+        // 診斷輸出：僅在網址帶 #debug 時顯示，避免一般使用被洗版
+        onDebug: (message) => {
+          if (location.hash === "#debug") log(`[pdf] ${message}`);
+        },
       });
     }
     await viewer.load(file.bytes);
     autoFit = true;
+    lastPdfWidth = pdfView.clientWidth;
     viewer.setMode("scroll");
     updatePdfControls(1, viewer.total, viewer.zoom);
     const ms = Math.round(performance.now() - started);
@@ -473,11 +480,79 @@ $("pdf-zoom-fit").addEventListener("click", () => {
   viewer.fitWidth();
 });
 
+// ---------- PDF 搜尋 ----------
+
+const pdfSearch = $<HTMLInputElement>("pdf-search");
+const pdfSearchCount = $<HTMLElement>("pdf-search-count");
+let searchTimer: number | undefined;
+
+function updateSearchCount(): void {
+  if (!viewer || !viewer.hitCount) return;
+  pdfSearchCount.textContent = `${viewer.hitPosition} / ${viewer.hitCount}`;
+}
+
+async function runPdfSearch(jump: boolean): Promise<void> {
+  if (!viewer) return;
+  const query = pdfSearch.value;
+  if (!query.trim()) {
+    viewer.clearSearch();
+    pdfSearchCount.textContent = "";
+    return;
+  }
+  try {
+    const total = await viewer.search(query);
+    if (!total) {
+      pdfSearchCount.textContent = "無結果";
+      return;
+    }
+    pdfSearchCount.textContent = `0 / ${total}`;
+    if (jump) {
+      await viewer.moveHit(1);
+      updateSearchCount();
+    }
+  } catch (e) {
+    log(`搜尋失敗：${String(e)}`, "err");
+  }
+}
+
+pdfSearch.addEventListener("input", () => {
+  window.clearTimeout(searchTimer);
+  searchTimer = window.setTimeout(() => void runPdfSearch(true), 300);
+});
+
+pdfSearch.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter") return;
+  e.preventDefault();
+  window.clearTimeout(searchTimer);
+  if (e.shiftKey) {
+    void viewer?.moveHit(-1).then(updateSearchCount);
+  } else if (viewer && viewer.hitCount) {
+    void viewer.moveHit(1).then(updateSearchCount);
+  } else {
+    void runPdfSearch(true);
+  }
+});
+
+$("pdf-search-next").addEventListener("click", () => {
+  void viewer?.moveHit(1).then(updateSearchCount);
+});
+
+$("pdf-search-prev").addEventListener("click", () => {
+  void viewer?.moveHit(-1).then(updateSearchCount);
+});
+
 let resizeTimer: number | undefined;
+let lastPdfWidth = 0;
 window.addEventListener("resize", () => {
-  if (state.kind !== "pdf" || !autoFit) return;
+  if (state.kind !== "pdf" || !viewer || !autoFit) return;
   window.clearTimeout(resizeTimer);
-  resizeTimer = window.setTimeout(() => viewer?.fitWidth(), 200);
+  resizeTimer = window.setTimeout(() => {
+    // 只有寬度變了才需要重新排版；鍵盤開關只改高度，重繪會造成空白競態
+    const width = pdfView.clientWidth;
+    if (Math.abs(width - lastPdfWidth) < 2) return;
+    lastPdfWidth = width;
+    viewer?.fitWidth();
+  }, 200);
 });
 
 btnOpen.addEventListener("click", () => void openFile());

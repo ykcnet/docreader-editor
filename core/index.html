@@ -49,6 +49,17 @@
       <span id="pdf-zoom-label">100%</span>
       <button id="pdf-zoom-in" type="button" aria-label="放大">＋</button>
       <button id="pdf-zoom-fit" type="button">適合寬度</button>
+      <div class="pdf-search">
+        <input
+          id="pdf-search"
+          type="search"
+          placeholder="在 PDF 中搜尋…"
+          autocomplete="off"
+        />
+        <button id="pdf-search-prev" type="button" aria-label="上一個結果">↑</button>
+        <button id="pdf-search-next" type="button" aria-label="下一個結果">↓</button>
+        <span id="pdf-search-count" class="search-count"></span>
+      </div>
     </div>
 
     <main class="workspace" id="workspace" data-mode="txt" data-view="edit">

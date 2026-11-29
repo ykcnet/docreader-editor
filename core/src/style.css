@@ -425,6 +425,70 @@ textarea {
   text-align: center;
 }
 
+.pdf-search {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pdf-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto;
+  text-align: left;
+  padding: 6px 10px;
+}
+
+.pdf-search button {
+  min-width: 34px;
+  padding: 4px 8px;
+}
+
+.pdf-search .search-count {
+  min-width: 52px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* PDF 文字層：透明文字疊在 canvas 上，供選取與搜尋高亮 */
+.textLayer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  overflow: hidden;
+  line-height: 1;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: CanvasText;
+  z-index: 1;
+}
+
+.textLayer span,
+.textLayer br {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+}
+
+.textLayer ::selection {
+  background: rgba(76, 154, 255, 0.4);
+}
+
+.textLayer .pdf-hit {
+  background: rgba(255, 208, 0, 0.55);
+  color: transparent;
+  border-radius: 2px;
+}
+
 .log {
   flex: 0 0 auto;
   max-height: 26vh;
