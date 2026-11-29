@@ -2,7 +2,7 @@
 
 - 更新日期：2026-11-29
 - 專案根目錄：`M:\dev\projects\DocReader-Editor`
-- 最新 commit：`9799988`（工作區乾淨）
+- 最新 commit：`1749f1f`（工作區乾淨）
 
 ## 目前狀態：階段 0–6 主體完成
 
@@ -90,6 +90,8 @@
 1. **PDF 標註的文字錨定**：高亮位置與顏色都正常，但抓不到文字
    （Android WebView 下 span 交集與 `caretRangeFromPoint` 都失敗；
    診斷數據見 ADR-0005）。列表目前顯示頁碼。
+   下一條可試的路：`document.elementFromPoint` 逐點取 span，
+   或先確認 pointer client 座標與 layout 座標是否同一座標系。
 2. **安裝檔實機驗證**：NSIS 安裝後雙擊 .docx/.pdf 是否正確帶入（需人工同意安裝）
 3. Tauri updater（需 HTTPS 端點與金鑰）
 4. ODS 重複列/欄的編輯、PDF 標註匯入
