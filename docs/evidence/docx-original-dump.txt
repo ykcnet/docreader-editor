@@ -1,0 +1,6 @@
+paragraphs=5
+[0] style=標題 1 bullet='' bold=0 text=DocReader DOCX test document
+[1] style=內文 bullet='' bold=9999999 text=This paragraph has normal and BOLD text mixed together.
+[2] style=內文 bullet='' bold=0 text=CJK line: reading first, editing must not damage the original file.
+[3] style=清單段落 bullet='' bold=0 text=A bullet item
+[4] style=內文 bullet='' bold=0 text=End of minimal test document.
