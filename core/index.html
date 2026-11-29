@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <title>DocReader Editor</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <header class="toolbar">
+      <span class="brand">DocReader</span>
+      <button id="btn-open" type="button">開啟</button>
+      <button id="btn-save" type="button" disabled>存檔</button>
+      <button id="btn-saveas" type="button" disabled>另存</button>
+      <button id="btn-test" type="button">自我測試</button>
+    </header>
+
+    <div class="infobar" id="infobar">
+      <span id="info-name">尚未開啟檔案</span>
+      <span id="info-encoding"></span>
+      <span id="info-eol"></span>
+      <span id="info-size"></span>
+      <span id="info-dirty" class="dirty"></span>
+    </div>
+
+    <main class="editor">
+      <textarea id="editor" spellcheck="false" placeholder="按「開啟」選擇 .txt 檔案"></textarea>
+    </main>
+
+    <section class="log" id="log" aria-live="polite"></section>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

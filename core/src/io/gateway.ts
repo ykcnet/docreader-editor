@@ -1,0 +1,127 @@
+// 檔案存取抽象層。
+//
+// 目的：讓上層 UI 完全不認識「外殼是誰」。
+// - Tauri（Windows / Android）：對話框 + fs plugin，Android 走 SAF content:// URI
+// - 瀏覽器（開發備援）：<input type="file"> + 下載
+//
+// 未來若某平台需要自訂實作（例如 Capacitor），只需新增一個 FileGateway。
+
+import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
+import { readFile, writeFile } from "@tauri-apps/plugin-fs";
+
+export interface OpenedFile {
+  /** 平台原生識別碼：桌面為路徑，Android 為 content:// URI */
+  path: string;
+  /** 顯示用檔名 */
+  name: string;
+  bytes: Uint8Array;
+}
+
+export interface FileGateway {
+  readonly kind: "tauri" | "browser";
+  openText(): Promise<OpenedFile | null>;
+  /**
+   * 存檔。path 為 null 或 forceAs=true 時另存新檔。
+   * 回傳實際寫入的識別碼；使用者取消則回傳 null。
+   */
+  save(
+    path: string | null,
+    name: string,
+    bytes: Uint8Array,
+    forceAs: boolean,
+  ): Promise<string | null>;
+}
+
+const TEXT_FILTERS = [
+  { name: "純文字", extensions: ["txt", "md", "text", "log", "csv"] },
+];
+
+export function isTauri(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+/** 從路徑或 content:// URI 取出可讀檔名 */
+export function displayName(raw: string): string {
+  let s = raw;
+  try {
+    s = decodeURIComponent(s);
+  } catch {
+    /* 保留原字串 */
+  }
+  s = s.split(/[\\/]/).pop() ?? s;
+  if (s.includes(":")) {
+    s = s.split(":").pop() ?? s;
+  }
+  return s || raw;
+}
+
+class TauriGateway implements FileGateway {
+  readonly kind = "tauri" as const;
+
+  async openText(): Promise<OpenedFile | null> {
+    const selected = await openDialog({
+      multiple: false,
+      directory: false,
+      filters: TEXT_FILTERS,
+    });
+    if (typeof selected !== "string") return null;
+    const bytes = await readFile(selected);
+    return { path: selected, name: displayName(selected), bytes };
+  }
+
+  async save(
+    path: string | null,
+    name: string,
+    bytes: Uint8Array,
+    forceAs: boolean,
+  ): Promise<string | null> {
+    let target = path;
+    if (!target || forceAs) {
+      target = await saveDialog({ defaultPath: name, filters: TEXT_FILTERS });
+      if (!target) return null;
+    }
+    await writeFile(target, bytes);
+    return target;
+  }
+}
+
+class BrowserGateway implements FileGateway {
+  readonly kind = "browser" as const;
+
+  async openText(): Promise<OpenedFile | null> {
+    return new Promise((resolve) => {
+      const input = document.createElement("input");
+      input.type = "file";
+      input.accept = ".txt,.md,.text,.log,.csv,text/plain";
+      input.onchange = async () => {
+        const file = input.files?.[0];
+        if (!file) return resolve(null);
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        resolve({ path: "", name: file.name, bytes });
+      };
+      input.oncancel = () => resolve(null);
+      input.click();
+    });
+  }
+
+  async save(
+    _path: string | null,
+    name: string,
+    bytes: Uint8Array,
+    _forceAs: boolean,
+  ): Promise<string | null> {
+    // 瀏覽器無法寫回原檔，一律下載副本
+    const blob = new Blob([bytes as BlobPart], { type: "text/plain" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name || "untitled.txt";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    return "";
+  }
+}
+
+export function createGateway(): FileGateway {
+  return isTauri() ? new TauriGateway() : new BrowserGateway();
+}

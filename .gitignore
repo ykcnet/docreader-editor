@@ -1,0 +1,32 @@
+# Node
+node_modules/
+.pnpm-store/
+core/dist/
+
+# Rust
+target/
+src-tauri/gen/schemas/
+
+# WASM 產物（由 pnpm wasm 重新產生）
+core/pkg/
+core/src/wasm/pkg/
+
+# Android / Gradle
+src-tauri/gen/android/.gradle/
+src-tauri/gen/android/build/
+src-tauri/gen/android/app/build/
+*.jks
+*.keystore
+
+# 系統
+.DS_Store
+Thumbs.db
+*.log
+
+# 建置產物與簽章
+*.apk
+*.aab
+build-aligned.apk
+
+# apksigner ���ͪ�����
+*.idsig

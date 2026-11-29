@@ -1,0 +1,24 @@
+[package]
+name = "textcodec"
+version = "0.1.0"
+edition = "2021"
+description = "TXT 編碼偵測與解碼/編碼核心（Big5 / GB18030 / UTF-8）"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wasm-bindgen = "0.2"
+encoding_rs = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde-wasm-bindgen = "0.6"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+
+# wasm-pack 內附的舊版 binaryen 不支援 bulk-memory，直接跳過 wasm-opt。
+# 體積已由 opt-level="s" + lto 控制，必要時再另外接新版 binaryen。
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false
