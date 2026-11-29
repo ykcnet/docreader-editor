@@ -118,8 +118,13 @@ button:disabled {
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  grid-template-columns: 1fr;
+  /* minmax(0, 1fr) 是關鍵：避免內容（寬頁面）把軌道撐爆，導致整頁橫向溢出 */
+  grid-template-columns: minmax(0, 1fr);
   overflow: hidden;
+}
+
+.workspace > * {
+  min-width: 0;
 }
 
 textarea {
@@ -157,7 +162,7 @@ textarea {
 
 @media (min-width: 900px) {
   .workspace[data-mode="md"] {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 
   .workspace[data-mode="md"] textarea,

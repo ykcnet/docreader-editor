@@ -275,6 +275,11 @@ async function openPdf(file: {
       `開啟 ${file.name} — ${fmtSize(file.bytes.length)}，共 ${viewer.total} 頁（${ms} ms）`,
       "ok",
     );
+    if (location.hash === "#debug") {
+      log(
+        `[layout] vw=${window.innerWidth} dpr=${window.devicePixelRatio} body=${document.body.scrollWidth} ctl=${Math.round($("pdf-controls").getBoundingClientRect().width)}`,
+      );
+    }
   } catch (e) {
     log(`PDF 開啟失敗：${String(e)}`, "err");
   }
@@ -594,37 +599,45 @@ async function openFile(): Promise<void> {
   try {
     const file = await gateway.openFile();
     if (!file) return;
-
-    const kind = detectKind(file.name);
-    if (kind === "pdf") {
-      await openPdf(file);
-      return;
-    }
-    if (kind === "docx") {
-      await openDocx(file);
-      return;
-    }
-
-    const result = detect_and_decode(file.bytes);
-    editor.value = result.text;
-    state.path = file.path || null;
-    state.name = file.name;
-    state.encoding = result.encoding;
-    state.bom = result.bom;
-    state.eol = result.eol;
-    state.size = file.bytes.length;
-    state.dirty = false;
-    setKind(kind);
-    refreshInfo();
-    log(
-      `開啟 ${file.name} — ${fmtSize(file.bytes.length)}, 編碼 ${result.encoding}` +
-        `${result.bom ? "(BOM)" : ""}, 換行 ${result.eol}` +
-        `${result.lossy ? `, 解碼異常 ${result.lossy} 字元` : ""}`,
-      result.lossy ? "err" : "ok",
-    );
+    await handleOpenedFile(file);
   } catch (e) {
     log(`開啟失敗：${String(e)}`, "err");
   }
+}
+
+/** 依副檔名分派給對應的檢視器 */
+async function handleOpenedFile(file: {
+  path: string;
+  name: string;
+  bytes: Uint8Array;
+}): Promise<void> {
+  const kind = detectKind(file.name);
+  if (kind === "pdf") {
+    await openPdf(file);
+    return;
+  }
+  if (kind === "docx") {
+    await openDocx(file);
+    return;
+  }
+
+  const result = detect_and_decode(file.bytes);
+  editor.value = result.text;
+  state.path = file.path || null;
+  state.name = file.name;
+  state.encoding = result.encoding;
+  state.bom = result.bom;
+  state.eol = result.eol;
+  state.size = file.bytes.length;
+  state.dirty = false;
+  setKind(kind);
+  refreshInfo();
+  log(
+    `開啟 ${file.name} — ${fmtSize(file.bytes.length)}, 編碼 ${result.encoding}` +
+      `${result.bom ? "(BOM)" : ""}, 換行 ${result.eol}` +
+      `${result.lossy ? `, 解碼異常 ${result.lossy} 字元` : ""}`,
+    result.lossy ? "err" : "ok",
+  );
 }
 
 async function saveFile(forceAs: boolean): Promise<void> {
@@ -1111,6 +1124,67 @@ async function boot(): Promise<void> {
   }
   log(`外殼：${gateway.kind}（可用「自我測試」驗證核心）`);
   runSelfTest();
+  await openStartupFile();
+}
+
+/** 命令列 / 檔案關聯帶進來的檔案 */
+async function openStartupFile(): Promise<void> {
+  if (!("__TAURI_INTERNALS__" in window)) return;
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    const path = await invoke<string | null>("startup_file");
+    if (path) {
+      const file = await gateway.openPath(path);
+      if (!file) {
+        log(`無法讀取啟動檔案：${path}`, "err");
+      } else {
+        await handleOpenedFile(file);
+      }
+    }
+    if (await invoke<boolean>("annot_selftest")) {
+      await runAnnotSelfTest();
+    }
+  } catch (e) {
+    log(`啟動檔案開啟失敗：${String(e)}`, "err");
+  }
+}
+
+/**
+ * sidecar 寫入自我測試（命令列加 `--annot-selftest`）。
+ *
+ * 走的是正式流程：contextFor → saveAnnotations → 再讀回來，
+ * 用來驗證桌面端的 fs scope 與路徑組合是否正確。
+ */
+async function runAnnotSelfTest(): Promise<void> {
+  try {
+    const probe = await gateway.openPath(
+      (await (
+        await import("@tauri-apps/api/core")
+      ).invoke<string | null>("startup_file")) ?? "",
+    );
+    if (!probe) {
+      log("[selftest] 沒有啟動檔案，略過", "err");
+      return;
+    }
+    const ctx = contextFor(probe);
+    const sample: HighlightAnnot = {
+      id: createId(),
+      type: "highlight",
+      page: 1,
+      color: "yellow",
+      rects: [{ x: 0.1, y: 0.1, w: 0.2, h: 0.02 }],
+      text: "sidecar self-test",
+      createdAt: Date.now(),
+    };
+    const target = await saveAnnotations(ctx, [sample]);
+    const readBack = await loadAnnotations(ctx);
+    log(
+      `[selftest] target=${target} sidecar=${ctx.sidecarPath ?? "(none)"} read=${readBack.length}`,
+      target === "sidecar" ? "ok" : "err",
+    );
+  } catch (e) {
+    log(`[selftest] 失敗：${String(e)}`, "err");
+  }
 }
 
 void boot();

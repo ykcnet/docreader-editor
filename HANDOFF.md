@@ -41,6 +41,8 @@ TXT 與 MD 的「開啟 → 編輯 → 存回原檔」、PDF 閱讀，在 Window
 | Android DOCX 編輯與存回 | 通過，Word 讀回無修復 | `docs/evidence/and-42-docx-edit.png`、`and-44-docx-saved.png`、`docx-android-dump.txt` |
 | Android PDF 備註標註 | 通過，重啟後仍在 | `docs/evidence/and-46-note-modal.png`、`and-47-note-added.png` |
 | Android PDF 螢光標註 | 通過（拖曳框選，2 個標註）| `docs/evidence/and-51-highlight2.png` |
+| Windows 桌面 sidecar 寫入/讀回 | 通過（`target=sidecar`，重啟後讀回 1 個）| `docs/evidence/sidecar-test.pdf.annot.json` |
+| Windows 命令列開檔 | 通過（`docreader-editor.exe <pdf>`）| — |
 | Android 系統列 inset 修正 | 通過，狀態列不再與內容重疊 | `docs/evidence/and-23-top-crop.png` |
 
 **位元組驗證**：Big5 檔插入一個 `Z` 後存檔，54 → 55 bytes，
@@ -52,8 +54,15 @@ TXT 與 MD 的「開啟 → 編輯 → 存回原檔」、PDF 閱讀，在 Window
 - Android APK（aarch64, signed）：13.2 MB
 - WASM：232 KB
 
-### [限制] Android 端注意事項
+### [限制] Windows 高 DPI 裁切（未解）
 
+WebView2 回報 `dpr=2.56`，但視窗實際只有約 1.29 倍像素，
+導致右側控制項（縮放、螢光、備註）被裁到畫面外，滑鼠點不到。
+DOM 量測正常（`vw=860`、`ctl=860`，與 Edge 在同樣寬度下結果一致），
+已排除 CSS 問題（`minmax(0,1fr)` 修正後仍相同）。
+需要另外處理視窗建立時的 DPI 換算，或在 WebView 設定縮放。
+
+### [限制] Android 端注意事項
 - **系統列（狀態列／導覽列）**：Tauri 2 樣板呼叫 `enableEdgeToEdge()`，
   且 targetSdk 37 起 Android 強制邊到邊；Android WebView **不支援**
   `env(safe-area-inset-*)`，所以 CSS padding 無效，會出現「狀態列圖示疊在

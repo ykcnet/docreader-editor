@@ -22,6 +22,8 @@ export interface OpenedFile {
 export interface FileGateway {
   readonly kind: "tauri" | "browser";
   openFile(): Promise<OpenedFile | null>;
+  /** 直接以路徑開檔（命令列參數、檔案關聯用）；瀏覽器不支援 */
+  openPath(path: string): Promise<OpenedFile | null>;
   /**
    * 存檔。path 為 null 或 forceAs=true 時另存新檔。
    * 回傳實際寫入的識別碼；使用者取消則回傳 null。
@@ -126,6 +128,15 @@ class TauriGateway implements FileGateway {
     await writeFile(target, bytes);
     return target;
   }
+
+  async openPath(path: string): Promise<OpenedFile | null> {
+    try {
+      const bytes = await readFile(path);
+      return { path, name: displayName(path), bytes };
+    } catch {
+      return null;
+    }
+  }
 }
 
 class BrowserGateway implements FileGateway {
@@ -164,6 +175,10 @@ class BrowserGateway implements FileGateway {
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
     return "";
+  }
+
+  async openPath(_path: string): Promise<OpenedFile | null> {
+    return null;
   }
 }
 

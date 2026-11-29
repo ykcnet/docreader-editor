@@ -63,14 +63,28 @@
 | 計數顯示 | 通過（2 個標註）|
 | 儲存 | 通過（log：標註已存在本機（2 個））|
 
-桌面的 sidecar 讀寫尚未在 Windows 實機驗證，原因見「已知限制」。
+## 驗證（Windows 桌面 sidecar）
+
+以命令列參數直接開檔並執行自我測試（`--annot-selftest`），走的是正式流程
+`contextFor → saveAnnotations → loadAnnotations`：
+
+| 項目 | 結果 |
+|---|---|
+| 寫入目標 | `target=sidecar`（不是退回 localStorage）|
+| 檔案位置 | `<PDF 路徑>.annot.json`（與 PDF 同層）|
+| 檔案內容 | 379 bytes，`version/source/annotations` 結構正確 |
+| 讀回 | `read=1`；重新啟動 App 後 UI 顯示「1 個標註」|
+| fs scope | 放寬後（`allow: [{path:"**"}]`）可寫入任意文件旁 |
+
+證據：`docs/evidence/sidecar-test.pdf.annot.json`
 
 ## 已知限制
 
-- **桌面 sidecar 未驗證**：`fs` plugin 對任意路徑的寫入需要 capability 加上
-  `allow` scope（目前只有 `fs:default` 與無 scope 的 allow 權限），
-  未放寬前會自動退回 `localStorage`
-- Android 標註不會跟著 PDF 一起搬移（存在 App 內），換裝置或清除資料會遺失
+- **Android 標註不會跟著 PDF 一起搬移**（存在 App 內），換裝置或清除資料會遺失
 - 螢光只支援矩形，不會沿文字行折行；多行需分次框選
 - 沒有標註列表／匯出功能
 - 尚不支援顏色選擇（固定黃色，資料模型已預留 `color`）
+- **Windows 高 DPI 環境**：WebView2 回報 `dpr=2.56`，但視窗只有約 1.29 倍實際像素，
+  導致右側控制項（縮放、螢光、備註）被裁到畫面外。DOM 量測正常
+  （`vw=860`、`ctl=860`，與瀏覽器一致），屬 WebView2 縮放與視窗尺寸不一致的環境問題，
+  尚未解決
