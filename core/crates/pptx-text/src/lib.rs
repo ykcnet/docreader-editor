@@ -240,6 +240,60 @@ fn rebuild_zip(bytes: &[u8], target: &str, new_content: &str) -> Result<Vec<u8>,
     Ok(out.into_inner())
 }
 
+/// 調整投影片順序。`order` 是新的顯示順序，元素為原本的 0 起算索引。
+///
+/// 只改 `ppt/presentation.xml` 的 `<p:sldIdLst>` 排列，不動任何投影片內容，
+/// 也不改檔名與 rels。
+pub fn reorder(bytes: &[u8], order: &[u32]) -> Result<Vec<u8>, String> {
+    const PRESENTATION: &str = "ppt/presentation.xml";
+    let xml = read_entry(bytes, PRESENTATION)?;
+
+    let list_start = xml
+        .find("<p:sldIdLst")
+        .ok_or_else(|| "找不到 p:sldIdLst（可能不是有效簡報）".to_string())?;
+    let inner_start = find_tag_end(&xml, list_start);
+    let inner_end = xml[inner_start..]
+        .find("</p:sldIdLst>")
+        .ok_or_else(|| "p:sldIdLst 沒有結束標籤".to_string())?
+        + inner_start;
+
+    let inner = &xml[inner_start..inner_end];
+    let mut items: Vec<String> = Vec::new();
+    let mut i = 0usize;
+    while let Some(rel) = inner[i..].find("<p:sldId") {
+        let s = i + rel;
+        let e = find_tag_end(inner, s);
+        items.push(inner[s..e].to_string());
+        i = e;
+    }
+
+    if items.len() != order.len() {
+        return Err(format!(
+            "順序長度不符（投影片 {} 張，收到 {} 個順序）",
+            items.len(),
+            order.len()
+        ));
+    }
+
+    let mut new_inner = String::with_capacity(inner.len());
+    let mut seen = vec![false; items.len()];
+    for &idx in order {
+        let n = idx as usize;
+        if n >= items.len() || seen[n] {
+            return Err("順序內容不合法（索引重複或超出範圍）".into());
+        }
+        seen[n] = true;
+        new_inner.push_str(&items[n]);
+    }
+
+    let mut updated = String::with_capacity(xml.len() + new_inner.len());
+    updated.push_str(&xml[..inner_start]);
+    updated.push_str(&new_inner);
+    updated.push_str(&xml[inner_end..]);
+
+    rebuild_zip(bytes, PRESENTATION, &updated)
+}
+
 // ---------- WASM ----------
 
 #[wasm_bindgen]
@@ -261,6 +315,11 @@ pub fn pptx_replace_text(
 #[wasm_bindgen]
 pub fn version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
+}
+
+#[wasm_bindgen]
+pub fn pptx_reorder_js(bytes: &[u8], order: Vec<u32>) -> Result<Vec<u8>, JsValue> {
+    reorder(bytes, &order).map_err(|e| JsValue::from_str(&e))
 }
 
 #[cfg(test)]
@@ -318,5 +377,52 @@ mod tests {
         let bytes = build_pptx(&[S1]);
         assert!(replace_text(&bytes, 5, 0, "x").is_err());
         assert!(replace_text(&bytes, 0, 5, "x").is_err());
+    }
+
+    fn build_presentation(ids: &[u32]) -> Vec<u8> {
+        let list: String = ids
+            .iter()
+            .enumerate()
+            .map(|(i, _)| format!("<p:sldId id=\"{}\" r:id=\"rId{}\"/>", 256 + i, i + 2))
+            .collect();
+        let xml = format!(
+            r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst>{list}</p:sldIdLst><p:sldSz cx="1" cy="1"/></p:presentation>"#
+        );
+        let mut buf = Cursor::new(Vec::new());
+        {
+            let mut zip = ZipWriter::new(&mut buf);
+            let opts =
+                SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+            zip.start_file("ppt/presentation.xml", opts).unwrap();
+            zip.write_all(xml.as_bytes()).unwrap();
+            zip.finish().unwrap();
+        }
+        buf.into_inner()
+    }
+
+    #[test]
+    fn reorders_slide_list() {
+        let bytes = build_presentation(&[0, 1, 2]);
+        let updated = reorder(&bytes, &[2, 0, 1]).unwrap();
+        let xml = read_entry(&updated, "ppt/presentation.xml").unwrap();
+        let order: Vec<String> = ["rId2", "rId3", "rId4"]
+            .iter()
+            .map(|id| {
+                let pos = xml.find(id).unwrap();
+                xml[..pos].len().to_string()
+            })
+            .collect();
+        let positions: Vec<usize> = order.iter().map(|p| p.parse().unwrap()).collect();
+        // 新順序：rId4, rId2, rId3
+        assert!(positions[2] < positions[0], "rId4 應在最前：{xml}");
+        assert!(positions[0] < positions[1], "rId2 應在 rId3 前：{xml}");
+    }
+
+    #[test]
+    fn rejects_bad_order() {
+        let bytes = build_presentation(&[0, 1]);
+        assert!(reorder(&bytes, &[0, 0]).is_err(), "重複索引應被拒絕");
+        assert!(reorder(&bytes, &[0, 1, 2]).is_err(), "長度不符應被拒絕");
+        assert!(reorder(&bytes, &[5, 0]).is_err(), "超出範圍應被拒絕");
     }
 }

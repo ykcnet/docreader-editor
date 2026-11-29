@@ -1,0 +1,5 @@
+slides=2
+  [1] Second slide
+  [1] Second slide body
+  [2] DocReader PPTX test
+  [2] EDITED2

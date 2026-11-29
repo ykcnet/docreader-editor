@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "DocReader Editor",
+  "productName": "DocReader",
   "version": "0.1.0",
   "identifier": "tw.ykc.docreader.editor",
   "build": {
@@ -12,12 +12,13 @@
   "app": {
     "windows": [
       {
-        "title": "DocReader Editor",
+        "title": "DocReader",
         "width": 1100,
         "height": 760,
         "minWidth": 480,
         "minHeight": 480,
-        "resizable": true
+        "resizable": true,
+        "center": true
       }
     ],
     "security": {
@@ -26,13 +27,47 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": ["nsis"],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "shortDescription": "輕量文件閱讀與編輯器",
+    "longDescription": "支援 TXT、Markdown、PDF、DOCX、XLSX、PPTX 與 LibreOffice（ODT/ODS/ODP）的跨平台閱讀與輕量編輯工具。",
+    "fileAssociations": [
+      {
+        "ext": ["txt", "md", "pdf"],
+        "name": "Document",
+        "description": "文字、Markdown 與 PDF 文件",
+        "role": "Viewer"
+      },
+      {
+        "ext": ["docx", "odt", "ott"],
+        "name": "WordDocument",
+        "description": "Word 與 OpenDocument 文字文件",
+        "role": "Editor"
+      },
+      {
+        "ext": ["xlsx", "xlsm", "ods", "ots"],
+        "name": "Spreadsheet",
+        "description": "Excel 與 OpenDocument 試算表",
+        "role": "Editor"
+      },
+      {
+        "ext": ["pptx", "odp", "otp"],
+        "name": "Presentation",
+        "description": "PowerPoint 與 OpenDocument 簡報",
+        "role": "Editor"
+      }
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["SimpChinese", "TradChinese", "English"]
+      }
+    }
   }
 }

@@ -623,6 +623,145 @@ pub fn odp_replace_text(
     rebuild_zip(bytes, &updated)
 }
 
+/// 找出指定名稱的 `table:table` 內容範圍（含 `<table:table` 標籤之後到結束前）。
+fn sheet_span(xml: &str, sheet_name: &str) -> Option<(usize, usize)> {
+    let mut i = 0usize;
+    while let Some(rel) = xml[i..].find('<') {
+        let start = i + rel;
+        let tag_end = find_tag_end(xml, start);
+        let tag = &xml[start..tag_end];
+        if tag_name(tag) == "table:table" && !tag.trim_end().ends_with("/>") {
+            if attr(tag, "table:name").as_deref() == Some(sheet_name) {
+                let close = xml[tag_end..].find("</table:table>")? + tag_end;
+                return Some((tag_end, close));
+            }
+        }
+        i = tag_end;
+    }
+    None
+}
+
+/// 第 `row` 列、第 `col` 欄的儲存格範圍。
+///
+/// 遇到 `table:number-rows-repeated` / `number-columns-repeated` 大於 1 時回傳錯誤：
+/// 展開後的位置無法安全對應回原始 XML，寧可拒絕也不要改錯格。
+fn cell_span(body: &str, row: usize, col: usize) -> Result<(usize, usize), String> {
+    let mut row_index = 0usize;
+    let mut i = 0usize;
+    while let Some(rel) = body[i..].find('<') {
+        let start = i + rel;
+        let tag_end = find_tag_end(body, start);
+        let tag = &body[start..tag_end];
+        let name = tag_name(tag);
+
+        if name == "table:table-row" && !tag.starts_with("</") {
+            let rows_repeated = attr(tag, "table:number-rows-repeated")
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(1);
+            if rows_repeated > 1 {
+                return Err("這個工作表有合併/重複的列，暫不支援編輯".into());
+            }
+            if tag.trim_end().ends_with("/>") {
+                if row_index == row {
+                    return Err("目標是空白列，請改在 XLSX 或支援的檔案上編輯".into());
+                }
+                row_index += 1;
+                i = tag_end;
+                continue;
+            }
+
+            if row_index == row {
+                // 在這一列裡找第 col 個儲存格
+                let close = body[tag_end..]
+                    .find("</table:table-row>")
+                    .ok_or_else(|| "列格式異常".to_string())?
+                    + tag_end;
+                let mut col_index = 0usize;
+                let mut j = tag_end;
+                while let Some(rel2) = body[j..close].find('<') {
+                    let s2 = j + rel2;
+                    let te2 = find_tag_end(body, s2);
+                    let t2 = &body[s2..te2];
+                    if tag_name(t2) == "table:table-cell" && !t2.starts_with("</") {
+                        let cols_repeated = attr(t2, "table:number-columns-repeated")
+                            .and_then(|v| v.parse::<usize>().ok())
+                            .unwrap_or(1);
+                        if cols_repeated > 1 {
+                            return Err("這個工作表有重複的欄，暫不支援編輯".into());
+                        }
+                        if col_index == col {
+                            let end = if t2.trim_end().ends_with("/>") {
+                                te2
+                            } else {
+                                body[te2..].find("</table:table-cell>")
+                                    .map(|r| te2 + r + "</table:table-cell>".len())
+                                    .ok_or_else(|| "儲存格格式異常".to_string())?
+                            };
+                            return Ok((s2, end));
+                        }
+                        col_index += 1;
+                        j = te2;
+                        continue;
+                    }
+                    j = te2;
+                }
+                return Err(format!("第 {} 列沒有第 {} 欄", row + 1, col + 1));
+            }
+
+            row_index += 1;
+            i = tag_end + body[tag_end..].find("</table:table-row>").map(|r| r + 13).unwrap_or(0);
+            continue;
+        }
+        i = tag_end;
+    }
+    Err(format!("找不到第 {} 列", row + 1))
+}
+
+/// 設定 ODS 儲存格的值（row / col 由 0 起算）。
+pub fn ods_replace_cell(
+    bytes: &[u8],
+    sheet_name: &str,
+    row: usize,
+    col: usize,
+    value: &str,
+) -> Result<Vec<u8>, String> {
+    let xml = read_entry(bytes, CONTENT_XML)?;
+    let (body_start, body_end) = sheet_span(&xml, sheet_name)
+        .ok_or_else(|| format!("找不到工作表「{sheet_name}」"))?;
+    let body = &xml[body_start..body_end];
+    let (start, end) = cell_span(body, row, col)?;
+
+    let abs_start = body_start + start;
+    let abs_end = body_start + end;
+
+    // 保留原本的儲存格樣式
+    let original = &xml[abs_start..abs_end];
+    let style = attr(original.split('>').next().unwrap_or(""), "table:style-name")
+        .map(|s| format!(" table:style-name=\"{s}\""))
+        .unwrap_or_default();
+
+    let trimmed = value.trim();
+    let is_number = trimmed.parse::<f64>().is_ok();
+    let new_cell = if trimmed.is_empty() {
+        format!("<table:table-cell{style}/>")
+    } else if is_number {
+        format!(
+            "<table:table-cell{style} office:value-type=\"float\" office:value=\"{trimmed}\"><text:p>{trimmed}</text:p></table:table-cell>"
+        )
+    } else {
+        format!(
+            "<table:table-cell{style} office:value-type=\"string\"><text:p>{}</text:p></table:table-cell>",
+            escape_xml(value)
+        )
+    };
+
+    let mut updated = String::with_capacity(xml.len() + new_cell.len());
+    updated.push_str(&xml[..abs_start]);
+    updated.push_str(&new_cell);
+    updated.push_str(&xml[abs_end..]);
+    rebuild_zip(bytes, &updated)
+}
+
 // ---------- WASM ----------
 
 #[wasm_bindgen]
@@ -676,6 +815,18 @@ pub fn odp_replace_text_js(
     text: &str,
 ) -> Result<Vec<u8>, JsValue> {
     odp_replace_text(bytes, slide, text_index, text).map_err(|e| JsValue::from_str(&e))
+}
+
+#[wasm_bindgen]
+pub fn ods_replace_cell_js(
+    bytes: &[u8],
+    sheet: &str,
+    row: u32,
+    col: u32,
+    value: &str,
+) -> Result<Vec<u8>, JsValue> {
+    ods_replace_cell(bytes, sheet, row as usize, col as usize, value)
+        .map_err(|e| JsValue::from_str(&e))
 }
 
 #[cfg(test)]
@@ -867,5 +1018,29 @@ mod tests {
         assert_eq!(slides[0].texts[0], "封面：DocReader ODP");
         assert_eq!(slides[0].texts[1], "新的副標題");
         assert_eq!(slides[1].texts[0], "第二頁內容");
+    }
+
+    #[test]
+    fn replaces_ods_cell_only() {
+        let src = build_odf("application/vnd.oasis.opendocument.spreadsheet", ODS);
+        let updated = ods_replace_cell(&src, "工作表1", 1, 1, "999").unwrap();
+        let sheets = ods_sheets(&updated).unwrap();
+        assert_eq!(sheets[0].rows[0][0].text, "格式");
+        assert_eq!(sheets[0].rows[1][0].text, "ODT");
+        assert_eq!(sheets[0].rows[1][1].text, "999");
+        assert_eq!(sheets[0].rows[1][1].value_type, "float");
+    }
+
+    #[test]
+    fn ods_cell_text_and_empty() {
+        let src = build_odf("application/vnd.oasis.opendocument.spreadsheet", ODS);
+        let updated = ods_replace_cell(&src, "工作表1", 0, 0, "新標題 & <x>").unwrap();
+        let sheets = ods_sheets(&updated).unwrap();
+        assert_eq!(sheets[0].rows[0][0].text, "新標題 & <x>");
+        assert_eq!(sheets[0].rows[0][1].text, "引擎");
+
+        let cleared = ods_replace_cell(&updated, "工作表1", 0, 1, "").unwrap();
+        let sheets2 = ods_sheets(&cleared).unwrap();
+        assert_eq!(sheets2[0].rows[0][1].text, "");
     }
 }

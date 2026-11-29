@@ -16,10 +16,10 @@
 | PDF | ✅ 文字層＋搜尋＋縮放 | 螢光／備註（sidecar，不改原檔）| 雙平台 |
 | DOCX | ✅ 段落 | ✅ 段落就地替換 | 雙平台（Word 開啟無修復）|
 | ODT | ✅ 段落／標題 | ✅ 段落替換 | Android |
-| ODS | ✅ 工作表／表格 | ✖ 唯讀 | Android |
+| ODS | ✅ 工作表／表格 | ✅ 儲存格（重複列/欄的工作表除外）| Android |
 | ODP | ✅ 投影片文字 | ✅ 文字片段 | Android |
 | XLSX | ✅ 工作表／表格 | ✅ 儲存格 | Android（Excel 開啟無修復）|
-| PPTX | ✅ 投影片文字 | ✅ 文字片段 | Android（PowerPoint 開啟無修復）|
+| PPTX | ✅ 投影片文字 | ✅ 文字片段＋頁序重排 | Android（PowerPoint 開啟無修復）|
 
 ## 架構
 
@@ -57,11 +57,17 @@
 | Android XLSX 編輯 | Excel 讀回無修復，A2=999 | `xlsx-edited-dump.txt` |
 | Android ODT 編輯 | XML 合法、其他段落不變 | `sample-odt-edited.odt` |
 | Android PPTX 編輯 | PowerPoint 讀回無修復 | `pptx-edited-dump.txt` |
+| Android ODS 編輯 | 911 B、XML 合法、其他儲存格不變 | `sample-ods-edited.ods` |
+| Android PPTX 頁序 | PowerPoint 讀回順序已對調 | `pptx-reorder-dump.txt` |
+| Android 標註顏色／列表 | 綠色標註建立、列表可跳頁 | `and-88-annot-green-list.png` |
+| Windows NSIS 安裝檔 | 3.94 MB，腳本含 APP_ASSOCIATE | `docs/adr-0008-packaging.md` |
 | Windows 高 DPI | `PerMonitorV2`，控制項完整可見 | `docs/evidence/win-odp.png` |
 
 ## [限制] 已知問題
 
 ### 平台
+- **Avast 會攔截側載的自簽 APK**（未知來源掃描）；需把 `tw.ykc.docreader.editor`
+  加入白名單，或暫時關閉應用程式掃描。這不是 App 損壞。
 - `gen/android` 由 `tauri android init` 產生；重跑 init 會覆蓋 `MainActivity.kt`
   的 inset 修正與 `SafDocumentPlugin.kt` 的 MIME 清單。
 - Android WebView 不支援 `env(safe-area-inset-*)`，靠 `MainActivity` 的
@@ -81,11 +87,12 @@
 
 ## [待決] 下一步
 
-1. **階段 7 打包**：NSIS 安裝檔、正式 APK 簽章（金鑰放 `M:\dev\shared\secrets`）、
-   Tauri updater、Windows 檔案關聯（`docreader-editor.exe <file>` 已可用）
-2. ODS 編輯、PPTX 頁序重排
-3. PDF 標註增強（顏色、多行框選、標註列表／匯出）
-4. 確認「不限制檔案類型」後，Android 選檔器能否用瀏覽方式選到 `.odp`
+1. **PDF 標註的文字錨定壞了**：文字層 span 的座標落在畫面頂端（實測 `span0=49,407`，
+   頁面在 y≈1166），導致框選抓不到文字、逐行高亮退化成單一矩形。
+   要先查 `setLayerDimensions` / `.textLayer` 的定位。詳見 ADR-0005。
+2. **安裝檔實機驗證**：NSIS 安裝後雙擊 .docx/.pdf 是否正確帶入（需人工同意安裝）
+3. Tauri updater（需 HTTPS 端點與金鑰）
+4. ODS 重複列/欄的編輯、PDF 標註匯入
 
 ## 環境需求
 
@@ -121,9 +128,19 @@ adb install -r docreader-spike.apk
 ## 產物尺寸
 
 - Windows exe：11.2 MB
+- Windows NSIS 安裝檔：3.94 MB（`DocReader_0.1.0_x64-setup.exe`，含檔案關聯）
 - Android APK（aarch64, signed）：14.2 MB
 - WASM：textcodec 232 KB、mdrender 284 KB、docx-text 429 KB、
   odf-read 234 KB、xlsx-io 1.0 MB、pptx-text 約 150 KB
+
+## 發布
+
+```powershell
+powershell -File tools\Build-Release.ps1 -Version 0.1.0
+```
+
+產物會放到 `M:\dev\releases\DocReader-Editor\0.1.0\`，並產生 `.sha256`。
+詳見 `docs/adr-0008-packaging.md`。
 
 ## 驗證工具（`tools/`）
 

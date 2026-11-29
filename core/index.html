@@ -51,6 +51,13 @@
       <button id="pdf-zoom-fit" type="button">適合寬度</button>
       <button id="btn-annot-highlight" type="button">螢光</button>
       <button id="btn-annot-note" type="button">備註</button>
+      <span class="annot-colors" id="annot-colors">
+        <button type="button" data-color="yellow" class="swatch yellow active" title="黃色"></button>
+        <button type="button" data-color="green" class="swatch green" title="綠色"></button>
+        <button type="button" data-color="pink" class="swatch pink" title="粉紅"></button>
+      </span>
+      <button id="btn-annot-list" type="button">列表</button>
+      <button id="btn-annot-export" type="button">匯出</button>
       <span id="annot-count" class="search-count"></span>
       <div class="pdf-search">
         <input
@@ -92,6 +99,7 @@
       </div>
     </div>
 
+    <section class="annot-list" id="annot-list" hidden></section>
     <div class="annot-modal" id="annot-modal" hidden>
       <div class="annot-card">
         <h2 id="annot-title">備註</h2>

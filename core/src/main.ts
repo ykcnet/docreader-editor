@@ -24,6 +24,7 @@ import initOdf, {
   odt_paragraphs_js,
   odt_replace_paragraph_js,
   ods_sheets_js,
+  ods_replace_cell_js,
   odp_slides_js,
   odp_replace_text_js,
   version as odfVersion,
@@ -31,6 +32,7 @@ import initOdf, {
 import initPptx, {
   pptx_slides,
   pptx_replace_text,
+  pptx_reorder_js,
   version as pptxVersion,
 } from "../pkg/pptx-text/pptx-text";
 import initXlsx, {
@@ -46,6 +48,7 @@ import {
   saveAnnotations,
   type AnnotContext,
   type Annotation,
+  type AnnotationColor,
   type HighlightAnnot,
   type NoteAnnot,
   type Rect,
@@ -131,6 +134,8 @@ interface XSheet {
 let xlsxBytes: Uint8Array | null = null;
 let xlsxSheets: XSheet[] = [];
 let activeSheet = 0;
+/** 目前表格是 XLSX 還是 ODS（決定存檔要走哪個寫回函式） */
+let sheetFormat: "xlsx" | "ods" = "xlsx";
 let cellEdit: { sheet: number; row: number; col: number } | null = null;
 
 /** 投影片（ODP / PPTX）文字編輯 */
@@ -147,12 +152,15 @@ let slideKind: "odp" | "pptx" | null = null;
 let slideBytes: Uint8Array | null = null;
 let slideModel: SlideModel[] = [];
 let slideEdit: { slide: number; text: number } | null = null;
+/** PPTX 頁序（元素為原本的投影片索引） */
+let pptxOrder: number[] = [];
 
 /** PDF 標註 */
 let annotCtx: AnnotContext | null = null;
 let annotations: Annotation[] = [];
 let noteMode = false;
 let highlightMode = false;
+let annotColor: AnnotationColor = "yellow";
 let dragStart: { page: number; x: number; y: number } | null = null;
 let dragEl: HTMLElement | null = null;
 let editingNoteId: string | null = null;
@@ -216,7 +224,10 @@ function refreshInfo(): void {
   btnSave.disabled =
     !state.name ||
     state.kind === "pdf" ||
-    (state.kind === "odf" && paragraphDocKind !== "odt" && slideKind !== "odp");
+    (state.kind === "odf" &&
+      paragraphDocKind !== "odt" &&
+      slideKind !== "odp" &&
+      !(sheetFormat === "ods" && xlsxSheets.length > 0));
   btnSaveAs.disabled = !state.name;
   document.title = `${state.dirty ? "*" : ""}${state.name || "DocReader Editor"}`;
 }
@@ -581,6 +592,35 @@ docxView.addEventListener("keydown", (e) => {
 function updateAnnotCount(): void {
   const el = $("annot-count");
   el.textContent = annotations.length ? `${annotations.length} 個標註` : "";
+  renderAnnotList();
+}
+
+/** 標註列表：頁碼 + 摘要，點擊跳到該頁 */
+function renderAnnotList(): void {
+  const host = $("annot-list");
+  if (host.hidden) return;
+  if (!annotations.length) {
+    host.textContent = "尚無標註";
+    return;
+  }
+  const frag = document.createDocumentFragment();
+  for (const a of annotations) {
+    const row = document.createElement("div");
+    row.className = "annot-row";
+    row.dataset.id = a.id;
+
+    const tag = document.createElement("span");
+    tag.className = "tag";
+    tag.textContent = a.type === "highlight" ? `🖍 p${a.page}` : `✎ p${a.page}`;
+
+    const body = document.createElement("span");
+    body.className = "body";
+    body.textContent = a.text ? a.text.slice(0, 80) : `（第 ${a.page} 頁）`;
+
+    row.append(tag, body);
+    frag.appendChild(row);
+  }
+  host.replaceChildren(frag);
 }
 
 function renderAnnotLayer(page: number, container: HTMLElement): void {
@@ -661,6 +701,40 @@ function textInside(pageEl: HTMLElement, rect: Rect): string {
     }
   }
   return parts.join("").slice(0, 500);
+}
+
+/**
+ * 把拖曳框轉成「多行」矩形：逐個文字 span 取實際位置，
+ * 讓螢光沿文字行分布，而不是一個大色塊。框不到文字時退回原本的矩形。
+ */
+function rectsForDrag(pageEl: HTMLElement, dragRect: Rect): Rect[] {
+  const box = pageEl.getBoundingClientRect();
+  const abs = {
+    left: box.left + dragRect.x * box.width,
+    top: box.top + dragRect.y * box.height,
+    right: box.left + (dragRect.x + dragRect.w) * box.width,
+    bottom: box.top + (dragRect.y + dragRect.h) * box.height,
+  };
+  const rects: Rect[] = [];
+  const seen = new Set<string>();
+  for (const span of pageEl.querySelectorAll(".textLayer span")) {
+    const r = span.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) continue;
+    const covered =
+      Math.max(0, Math.min(r.right, abs.right) - Math.max(r.left, abs.left)) *
+      Math.max(0, Math.min(r.bottom, abs.bottom) - Math.max(r.top, abs.top));
+    if (covered <= r.width * r.height * 0.35) continue;
+    const key = `${Math.round(r.top)}:${Math.round(r.left)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    rects.push({
+      x: (r.left - box.left) / box.width,
+      y: (r.top - box.top) / box.height,
+      w: r.width / box.width,
+      h: r.height / box.height,
+    });
+  }
+  return rects.length ? rects : [dragRect];
 }
 
 function closeNoteModal(): void {
@@ -746,6 +820,9 @@ async function openOdf(file: {
     if (kindName === "text") {
       // ODT：借用 DOCX 的段落編輯 UI（可改段落文字）
       const paras = odt_paragraphs_js(file.bytes) as OdtPara[];
+      slideKind = null;
+      slideModel = [];
+      pptxOrder = [];
       setKind("odf", "docx");
       odfBytes = file.bytes;
       paragraphDocKind = "odt";
@@ -780,6 +857,11 @@ async function openOdf(file: {
         `開啟 ${file.name} — ${fmtSize(file.bytes.length)}（ODP，共 ${slides.length} 張，可編輯文字）`,
         "ok",
       );
+      return;
+    }
+
+    if (kindName === "spreadsheet") {
+      await openOds(file);
       return;
     }
 
@@ -893,6 +975,53 @@ function renderOdf(kindName: string, bytes: Uint8Array): void {
 
 // ---------- XLSX ----------
 
+async function openOds(file: {
+  path: string;
+  name: string;
+  bytes: Uint8Array;
+}): Promise<void> {
+  try {
+    const sheets = ods_sheets_js(file.bytes) as {
+      name: string;
+      rows: { text: string; value_type: string }[][];
+    }[];
+    slideKind = null;
+    slideModel = [];
+    pptxOrder = [];
+    xlsxBytes = file.bytes;
+    sheetFormat = "ods";
+    xlsxSheets = sheets.map((s) => ({
+      name: s.name,
+      rows: s.rows.map((row) =>
+        row.map((c) => ({
+          text: c.text,
+          kind:
+            c.value_type === "float" ||
+            c.value_type === "percentage" ||
+            c.value_type === "currency"
+              ? "number"
+              : "string",
+          original: c.text,
+        })),
+      ),
+    }));
+    activeSheet = 0;
+    state.path = file.path || null;
+    state.name = file.name;
+    state.size = file.bytes.length;
+    state.dirty = false;
+    setKind("odf", "xlsx");
+    renderXlsx();
+    refreshInfo();
+    log(
+      `開啟 ${file.name} — ${fmtSize(file.bytes.length)}，${xlsxSheets.length} 個工作表（ODS，可編輯儲存格）`,
+      "ok",
+    );
+  } catch (e) {
+    log(`ODS 開啟失敗：${String(e)}`, "err");
+  }
+}
+
 async function openXlsx(file: {
   path: string;
   name: string;
@@ -900,7 +1029,11 @@ async function openXlsx(file: {
 }): Promise<void> {
   try {
     const sheets = xlsx_sheets(file.bytes) as XSheet[];
+    slideKind = null;
+    slideModel = [];
+    pptxOrder = [];
     xlsxBytes = file.bytes;
+    sheetFormat = "xlsx";
     xlsxSheets = sheets.map((s) => ({
       name: s.name,
       rows: s.rows.map((row) =>
@@ -999,7 +1132,10 @@ async function saveXlsx(forceAs: boolean): Promise<void> {
         for (let c = 0; c < sheet.rows[r].length; c++) {
           const cell = sheet.rows[r][c];
           if (cell.text !== cell.original) {
-            bytes = xlsx_set_cell(bytes, sheet.name, r, c, cell.text);
+            bytes =
+              sheetFormat === "ods"
+                ? ods_replace_cell_js(bytes, sheet.name, r, c, cell.text)
+                : xlsx_set_cell(bytes, sheet.name, r, c, cell.text);
             applied++;
           }
         }
@@ -1039,6 +1175,21 @@ async function saveXlsx(forceAs: boolean): Promise<void> {
 
 odfView.addEventListener("click", (e) => {
   const target = e.target as HTMLElement;
+
+  const move = target.closest("[data-move]") as HTMLElement | null;
+  if (move && slideKind === "pptx") {
+    const pos = Number(move.dataset.pos);
+    const to = move.dataset.move === "up" ? pos - 1 : pos + 1;
+    if (to >= 0 && to < pptxOrder.length) {
+      const [item] = pptxOrder.splice(pos, 1);
+      pptxOrder.splice(to, 0, item);
+      state.dirty = true;
+      refreshInfo();
+      renderSlides();
+    }
+    return;
+  }
+
   const el = target.closest(".editable-text") as HTMLElement | null;
   if (el) {
     openSlideEditor(Number(el.dataset.slide), Number(el.dataset.text));
@@ -1112,13 +1263,42 @@ $<HTMLInputElement>("cell-input").addEventListener("keydown", (e) => {
 
 function renderSlides(): void {
   const frag = document.createDocumentFragment();
-  for (const slide of slideModel) {
+  const order =
+    slideKind === "pptx" && pptxOrder.length
+      ? pptxOrder
+      : slideModel.map((s) => s.index);
+
+  order.forEach((slideIndex, position) => {
+    const slide = slideModel[slideIndex];
+    if (!slide) return;
+
     const card = document.createElement("div");
     card.className = "odf-slide";
 
     const title = document.createElement("div");
     title.className = "odf-slide-title";
-    title.textContent = `${slide.index + 1}. ${slide.name}`;
+    const label = document.createElement("span");
+    label.textContent = `${position + 1}. ${slide.name}`;
+    title.appendChild(label);
+
+    if (slideKind === "pptx") {
+      const actions = document.createElement("span");
+      actions.className = "slide-actions";
+      const up = document.createElement("button");
+      up.type = "button";
+      up.dataset.move = "up";
+      up.dataset.pos = String(position);
+      up.textContent = "↑";
+      up.disabled = position === 0;
+      const down = document.createElement("button");
+      down.type = "button";
+      down.dataset.move = "down";
+      down.dataset.pos = String(position);
+      down.textContent = "↓";
+      down.disabled = position === order.length - 1;
+      actions.append(up, down);
+      title.appendChild(actions);
+    }
     card.appendChild(title);
 
     slide.texts.forEach((t, ti) => {
@@ -1132,7 +1312,8 @@ function renderSlides(): void {
     });
 
     frag.appendChild(card);
-  }
+  });
+
   odfView.replaceChildren(frag);
 }
 
@@ -1153,6 +1334,16 @@ async function saveSlides(forceAs: boolean): Promise<void> {
   try {
     let bytes = slideBytes;
     let applied = 0;
+
+    // 先套用頁序（只影響 presentation.xml）
+    if (slideKind === "pptx" && pptxOrder.length) {
+      const identity = pptxOrder.every((v, i) => v === i);
+      if (!identity) {
+        bytes = pptx_reorder_js(bytes, Uint32Array.from(pptxOrder));
+        applied++;
+      }
+    }
+
     for (const slide of slideModel) {
       for (let t = 0; t < slide.texts.length; t++) {
         const item = slide.texts[t];
@@ -1214,6 +1405,7 @@ async function openPptx(file: {
       name: `投影片 ${s.index + 1}`,
       texts: s.texts.map((t) => ({ text: t, original: t })),
     }));
+    pptxOrder = slideModel.map((s) => s.index);
     state.path = file.path || null;
     state.name = file.name;
     state.size = file.bytes.length;
@@ -1293,8 +1485,14 @@ async function handleOpenedFile(file: {
 
 async function saveFile(forceAs: boolean): Promise<void> {
   if (!state.name || state.kind === "pdf") return;
-  if (state.kind === "odf" && paragraphDocKind !== "odt" && slideKind !== "odp")
+  if (
+    state.kind === "odf" &&
+    paragraphDocKind !== "odt" &&
+    slideKind !== "odp" &&
+    !(sheetFormat === "ods" && xlsxSheets.length)
+  ) {
     return;
+  }
   if (state.kind === "docx") {
     await saveDocx(forceAs);
     return;
@@ -1302,6 +1500,11 @@ async function saveFile(forceAs: boolean): Promise<void> {
   // ODT 的段落在 state.kind 仍是 "odf"，必須明確導到段落存檔
   if (state.kind === "odf" && paragraphDocKind === "odt") {
     await saveDocx(forceAs);
+    return;
+  }
+  // ODS 借用 XLSX 的表格 UI，存檔走 ODF 版寫回
+  if (state.kind === "odf" && sheetFormat === "ods" && xlsxSheets.length) {
+    await saveXlsx(forceAs);
     return;
   }
   if (state.kind === "xlsx") {
@@ -1670,16 +1873,17 @@ pdfView.addEventListener("pointerup", () => {
     id: createId(),
     type: "highlight",
     page,
-    color: "yellow",
-    rects: [rect],
+    color: annotColor,
+    rects: rectsForDrag(pageEl, rect),
     text: textInside(pageEl, rect),
     createdAt: Date.now(),
   };
   annotations.push(h);
   renderAnnotLayer(page, pageEl);
   updateAnnotCount();
+  renderAnnotList();
   void persistAnnotations();
-  log(`新增螢光標註（第 ${page} 頁）`, "ok");
+  log(`新增螢光標註（第 ${page} 頁，${annotColor}）`, "ok");
 });
 
 pdfView.addEventListener("click", (e) => {
@@ -1745,6 +1949,64 @@ $("annot-delete").addEventListener("click", async () => {
   await persistAnnotations();
   if (note) repaintPage(note.page);
   updateAnnotCount();
+});
+
+// ---------- 標註顏色 / 列表 / 匯出 ----------
+
+$("annot-colors").addEventListener("click", (e) => {
+  const btn = (e.target as HTMLElement).closest(
+    "[data-color]",
+  ) as HTMLElement | null;
+  if (!btn?.dataset.color) return;
+  annotColor = btn.dataset.color as AnnotationColor;
+  for (const b of $("annot-colors").querySelectorAll("[data-color]")) {
+    b.classList.toggle("active", b === btn);
+  }
+});
+
+$("btn-annot-list").addEventListener("click", () => {
+  const host = $("annot-list");
+  host.hidden = !host.hidden;
+  $("btn-annot-list").classList.toggle("active", !host.hidden);
+  renderAnnotList();
+});
+
+$("annot-list").addEventListener("click", (e) => {
+  const row = (e.target as HTMLElement).closest(
+    ".annot-row",
+  ) as HTMLElement | null;
+  if (!row?.dataset.id || !viewer) return;
+  const annot = annotations.find((a) => a.id === row.dataset.id);
+  if (annot) viewer.goToPage(annot.page);
+});
+
+$("btn-annot-export").addEventListener("click", async () => {
+  if (!annotCtx) return;
+  if (!annotations.length) {
+    log("沒有標註可匯出");
+    return;
+  }
+  try {
+    const body = JSON.stringify(
+      { version: 1, source: annotCtx.name, annotations },
+      null,
+      2,
+    );
+    const bytes = new TextEncoder().encode(body);
+    const target = await gateway.save(
+      null,
+      `${annotCtx.name}.annot.json`,
+      bytes,
+      true,
+    );
+    if (target === null) {
+      log("已取消匯出");
+      return;
+    }
+    log(`已匯出標註（${annotations.length} 個）`, "ok");
+  } catch (e) {
+    log(`匯出失敗：${String(e)}`, "err");
+  }
 });
 
 let resizeTimer: number | undefined;
