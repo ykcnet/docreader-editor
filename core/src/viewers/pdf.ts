@@ -29,6 +29,8 @@ export interface PdfCallbacks {
   onPageChange?: (page: number) => void;
   onScale?: (scale: number) => void;
   onError?: (message: string) => void;
+  /** 每頁渲染完成後呼叫（供上層疊加標註層） */
+  onPageRendered?: (page: number, container: HTMLElement) => void;
   /** 診斷用訊息（渲染流程），預設不啟用 */
   onDebug?: (message: string) => void;
 }
@@ -525,6 +527,7 @@ export class PdfViewer {
 
       slot.rendered = true;
       slot.rendering = false;
+      this.cb.onPageRendered?.(pageNumber, slot.wrapper);
     } catch (e) {
       slot.rendering = false;
       this.cb.onError?.(`第 ${pageNumber} 頁渲染失敗：${String(e)}`);

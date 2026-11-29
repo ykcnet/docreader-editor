@@ -20,6 +20,17 @@ import initDocx, {
   version as docxVersion,
 } from "../pkg/docx-text/docx-text";
 import { confirmOpen, createGateway, displayName } from "./io/gateway";
+import {
+  contextFor,
+  createId,
+  loadAnnotations,
+  saveAnnotations,
+  type AnnotContext,
+  type Annotation,
+  type HighlightAnnot,
+  type NoteAnnot,
+  type Rect,
+} from "./annotations/annotations";
 import type { PdfMode, PdfViewer } from "./viewers/pdf";
 
 type DocKind = "txt" | "md" | "pdf" | "docx";
@@ -82,6 +93,16 @@ let autoFit = true;
 /** DOCX：原始位元組與段落模型 */
 let docxBytes: Uint8Array | null = null;
 let docxParagraphs: DocxParagraph[] = [];
+
+/** PDF 標註 */
+let annotCtx: AnnotContext | null = null;
+let annotations: Annotation[] = [];
+let noteMode = false;
+let highlightMode = false;
+let dragStart: { page: number; x: number; y: number } | null = null;
+let dragEl: HTMLElement | null = null;
+let editingNoteId: string | null = null;
+let pendingNotePos: { page: number; x: number; y: number } | null = null;
 
 function log(msg: string, kind: "ok" | "err" | "" = ""): void {
   const line = document.createElement("div");
@@ -228,6 +249,7 @@ async function openPdf(file: {
         onScale: (scale) =>
           updatePdfControls(viewer?.page ?? 1, viewer?.total ?? 0, scale),
         onError: (message) => log(message, "err"),
+        onPageRendered: (page, container) => renderAnnotLayer(page, container),
         // 診斷輸出：僅在網址帶 #debug 時顯示，避免一般使用被洗版
         onDebug: (message) => {
           if (location.hash === "#debug") log(`[pdf] ${message}`);
@@ -239,6 +261,15 @@ async function openPdf(file: {
     lastPdfWidth = pdfView.clientWidth;
     viewer.setMode("scroll");
     updatePdfControls(1, viewer.total, viewer.zoom);
+
+    annotCtx = contextFor(file);
+    annotations = await loadAnnotations(annotCtx);
+    updateAnnotCount();
+    setNoteMode(false);
+    setHighlightMode(false);
+    if (annotations.length) {
+      for (let p = 1; p <= viewer.total; p++) repaintPage(p);
+    }
     const ms = Math.round(performance.now() - started);
     log(
       `開啟 ${file.name} — ${fmtSize(file.bytes.length)}，共 ${viewer.total} 頁（${ms} ms）`,
@@ -422,6 +453,137 @@ docxView.addEventListener("keydown", (e) => {
     cancel?.click();
   }
 });
+
+// ---------- PDF 標註 ----------
+
+function updateAnnotCount(): void {
+  const el = $("annot-count");
+  el.textContent = annotations.length ? `${annotations.length} 個標註` : "";
+}
+
+function renderAnnotLayer(page: number, container: HTMLElement): void {
+  container
+    .querySelectorAll(".pdf-annot-layer")
+    .forEach((n) => n.remove());
+  const items = annotations.filter((a) => a.page === page);
+  if (!items.length) return;
+
+  const layer = document.createElement("div");
+  layer.className = "pdf-annot-layer";
+
+  for (const a of items) {
+    if (a.type === "highlight") {
+      for (const r of a.rects) {
+        const d = document.createElement("div");
+        d.className = `pdf-annot-highlight${a.color === "yellow" ? "" : ` ${a.color}`}`;
+        d.style.left = `${r.x * 100}%`;
+        d.style.top = `${r.y * 100}%`;
+        d.style.width = `${r.w * 100}%`;
+        d.style.height = `${r.h * 100}%`;
+        d.dataset.id = a.id;
+        d.title = a.text.slice(0, 120);
+        layer.appendChild(d);
+      }
+    } else {
+      const d = document.createElement("div");
+      d.className = "pdf-annot-note";
+      d.textContent = "✎";
+      d.style.left = `${a.x * 100}%`;
+      d.style.top = `${a.y * 100}%`;
+      d.dataset.id = a.id;
+      d.title = a.text.slice(0, 120);
+      layer.appendChild(d);
+    }
+  }
+
+  container.appendChild(layer);
+}
+
+function repaintPage(page: number): void {
+  const container = pdfView.querySelector(
+    `.pdf-page[data-page="${page}"]`,
+  ) as HTMLElement | null;
+  if (container && container.querySelector("canvas")) {
+    renderAnnotLayer(page, container);
+  }
+}
+
+async function persistAnnotations(): Promise<void> {
+  if (!annotCtx) return;
+  const target = await saveAnnotations(annotCtx, annotations);
+  if (target === "failed") {
+    log("標註儲存失敗", "err");
+  } else if (target === "local") {
+    log(`標註已存在本機（${annotations.length} 個）`);
+  }
+}
+
+/** 從文字層取出被矩形覆蓋的文字（錨定摘要用） */
+function textInside(pageEl: HTMLElement, rect: Rect): string {
+  const box = pageEl.getBoundingClientRect();
+  const abs = {
+    left: box.left + rect.x * box.width,
+    top: box.top + rect.y * box.height,
+    right: box.left + (rect.x + rect.w) * box.width,
+    bottom: box.top + (rect.y + rect.h) * box.height,
+  };
+  const parts: string[] = [];
+  for (const span of pageEl.querySelectorAll(".textLayer span")) {
+    const r = span.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) continue;
+    const covered =
+      Math.max(0, Math.min(r.right, abs.right) - Math.max(r.left, abs.left)) *
+      Math.max(0, Math.min(r.bottom, abs.bottom) - Math.max(r.top, abs.top));
+    if (covered > r.width * r.height * 0.35) {
+      parts.push(span.textContent ?? "");
+    }
+  }
+  return parts.join("").slice(0, 500);
+}
+
+function closeNoteModal(): void {
+  $("annot-modal").hidden = true;
+  editingNoteId = null;
+  pendingNotePos = null;
+}
+
+function openNoteModal(
+  page: number,
+  x: number,
+  y: number,
+  existing?: NoteAnnot,
+): void {
+  editingNoteId = existing?.id ?? null;
+  pendingNotePos = existing ? null : { page, x, y };
+  $("annot-title").textContent = existing ? "編輯備註" : "新增備註";
+  $<HTMLTextAreaElement>("annot-input").value = existing?.text ?? "";
+  $("annot-delete").hidden = !existing;
+  $("annot-modal").hidden = false;
+  $<HTMLTextAreaElement>("annot-input").focus();
+}
+
+async function onAnnotClick(id: string): Promise<void> {
+  const annot = annotations.find((a) => a.id === id);
+  if (!annot) return;
+
+  if (annot.type === "highlight") {
+    const ok = await confirmOpen(`刪除這個螢光標註？\n\n${annot.text.slice(0, 120)}`);
+    if (!ok) return;
+    annotations = annotations.filter((a) => a.id !== id);
+    await persistAnnotations();
+    repaintPage(annot.page);
+    updateAnnotCount();
+    return;
+  }
+
+  openNoteModal(annot.page, annot.x, annot.y, annot);
+}
+
+function setNoteMode(on: boolean): void {
+  noteMode = on;
+  workspace.classList.toggle("note-mode", on);
+  $("btn-annot-note").classList.toggle("active", on);
+}
 
 function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {  if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
@@ -752,6 +914,158 @@ $("pdf-search-next").addEventListener("click", () => {
 
 $("pdf-search-prev").addEventListener("click", () => {
   void viewer?.moveHit(-1).then(updateSearchCount);
+});
+
+// ---------- 標註事件 ----------
+
+function setHighlightMode(on: boolean): void {
+  highlightMode = on;
+  workspace.classList.toggle("highlight-mode", on);
+  $("btn-annot-highlight").classList.toggle("active", on);
+  if (on) setNoteMode(false);
+}
+
+$("btn-annot-highlight").addEventListener("click", () => {
+  setHighlightMode(!highlightMode);
+});
+
+// 螢光筆：拖曳框選（比系統文字選取在 WebView 上可靠）
+let dragRect: Rect | null = null;
+
+pdfView.addEventListener("pointerdown", (e) => {
+  if (!highlightMode) return;
+  const page = (e.target as HTMLElement).closest(
+    ".pdf-page",
+  ) as HTMLElement | null;
+  if (!page) return;
+  e.preventDefault();
+  const box = page.getBoundingClientRect();
+  dragStart = {
+    page: Number(page.dataset.page),
+    x: (e.clientX - box.left) / box.width,
+    y: (e.clientY - box.top) / box.height,
+  };
+  dragRect = { x: dragStart.x, y: dragStart.y, w: 0, h: 0 };
+  dragEl?.remove();
+  dragEl = document.createElement("div");
+  dragEl.className = "pdf-drag-rect";
+  page.appendChild(dragEl);
+});
+
+pdfView.addEventListener("pointermove", (e) => {
+  if (!dragStart || !dragEl || !dragRect) return;
+  const page = dragEl.parentElement as HTMLElement | null;
+  if (!page) return;
+  const box = page.getBoundingClientRect();
+  const x = (e.clientX - box.left) / box.width;
+  const y = (e.clientY - box.top) / box.height;
+  dragRect = {
+    x: Math.min(dragStart.x, x),
+    y: Math.min(dragStart.y, y),
+    w: Math.abs(x - dragStart.x),
+    h: Math.abs(y - dragStart.y),
+  };
+  dragEl.style.left = `${dragRect.x * 100}%`;
+  dragEl.style.top = `${dragRect.y * 100}%`;
+  dragEl.style.width = `${dragRect.w * 100}%`;
+  dragEl.style.height = `${dragRect.h * 100}%`;
+});
+
+pdfView.addEventListener("pointerup", () => {
+  if (!dragStart || !dragEl || !dragRect) {
+    dragEl?.remove();
+    dragEl = null;
+    return;
+  }
+  const pageEl = dragEl.parentElement as HTMLElement | null;
+  const page = dragStart.page;
+  const rect = dragRect;
+  dragEl.remove();
+  dragEl = null;
+  dragStart = null;
+  dragRect = null;
+  if (!pageEl) return;
+  if (rect.w < 0.01 || rect.h < 0.005) return; // 太小視為誤觸
+
+  const h: HighlightAnnot = {
+    id: createId(),
+    type: "highlight",
+    page,
+    color: "yellow",
+    rects: [rect],
+    text: textInside(pageEl, rect),
+    createdAt: Date.now(),
+  };
+  annotations.push(h);
+  renderAnnotLayer(page, pageEl);
+  updateAnnotCount();
+  void persistAnnotations();
+  log(`新增螢光標註（第 ${page} 頁）`, "ok");
+});
+
+pdfView.addEventListener("click", (e) => {
+  const target = e.target as HTMLElement;
+  const annotEl = target.closest("[data-id]") as HTMLElement | null;
+  if (annotEl?.dataset.id) {
+    void onAnnotClick(annotEl.dataset.id);
+    return;
+  }
+  if (!noteMode) return;
+  const page = target.closest(".pdf-page") as HTMLElement | null;
+  if (!page) return;
+  const box = page.getBoundingClientRect();
+  openNoteModal(
+    Number(page.dataset.page),
+    (e.clientX - box.left) / box.width,
+    (e.clientY - box.top) / box.height,
+  );
+});
+
+$("btn-annot-note").addEventListener("click", () => {
+  if (!noteMode) setHighlightMode(false);
+  setNoteMode(!noteMode);
+});
+
+$("annot-save").addEventListener("click", () => {
+  const text = $<HTMLTextAreaElement>("annot-input").value.trim();
+  if (!text) {
+    closeNoteModal();
+    return;
+  }
+  if (editingNoteId) {
+    const note = annotations.find((a) => a.id === editingNoteId);
+    if (note && note.type === "note") {
+      note.text = text;
+      repaintPage(note.page);
+    }
+  } else if (pendingNotePos) {
+    const note: NoteAnnot = {
+      id: createId(),
+      type: "note",
+      page: pendingNotePos.page,
+      x: pendingNotePos.x,
+      y: pendingNotePos.y,
+      text,
+      createdAt: Date.now(),
+    };
+    annotations.push(note);
+    repaintPage(note.page);
+  }
+  closeNoteModal();
+  void persistAnnotations();
+  updateAnnotCount();
+});
+
+$("annot-cancel").addEventListener("click", closeNoteModal);
+
+$("annot-delete").addEventListener("click", async () => {
+  if (!editingNoteId) return;
+  const note = annotations.find((a) => a.id === editingNoteId);
+  annotations = annotations.filter((a) => a.id !== editingNoteId);
+  closeNoteModal();
+  await persistAnnotations();
+  if (note) repaintPage(note.page);
+  updateAnnotCount();
 });
 
 let resizeTimer: number | undefined;

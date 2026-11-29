@@ -111,7 +111,7 @@ DocReader-Editor/
 | 0 | 骨架：Tauri 2 雙平台可開檔存檔、`FileGateway` 抽象、建置管線 | ✅ 雙平台皆通 |
 | 1 | TXT 編碼核心（Rust WASM）+ Android SAF 寫回 | ✅ 完成 |
 | 2 | MD 預覽與編輯 | ✅ 完成 |
-| 3 | PDF 閱讀 + sidecar 標註 | 閱讀 ✅／標註未開始 |
+| 3 | PDF 閱讀 + sidecar 標註 | 閱讀 ✅／螢光＋備註 ✅（桌面 sidecar 待驗）|
 | 4 | DOCX 閱讀 + 文字節點就地編輯 | ✅ 完成（段落層級）|
 | 5 | XLSX 閱讀 + 儲存格編輯 | 未開始 |
 | 6 | PPTX 大綱閱讀 + 文字替換 + 頁序 | 未開始 |

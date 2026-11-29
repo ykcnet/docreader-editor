@@ -49,6 +49,9 @@
       <span id="pdf-zoom-label">100%</span>
       <button id="pdf-zoom-in" type="button" aria-label="放大">＋</button>
       <button id="pdf-zoom-fit" type="button">適合寬度</button>
+      <button id="btn-annot-highlight" type="button">螢光</button>
+      <button id="btn-annot-note" type="button">備註</button>
+      <span id="annot-count" class="search-count"></span>
       <div class="pdf-search">
         <input
           id="pdf-search"
@@ -74,6 +77,19 @@
     </main>
 
     <section class="log" id="log" aria-live="polite"></section>
+
+    <div class="annot-modal" id="annot-modal" hidden>
+      <div class="annot-card">
+        <h2 id="annot-title">備註</h2>
+        <textarea id="annot-input" placeholder="輸入備註內容…"></textarea>
+        <div class="annot-actions">
+          <button id="annot-delete" type="button" class="danger">刪除</button>
+          <span class="spacer"></span>
+          <button id="annot-cancel" type="button">取消</button>
+          <button id="annot-save" type="button" class="primary">儲存</button>
+        </div>
+      </div>
+    </div>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

@@ -170,6 +170,143 @@ textarea {
   }
 }
 
+/* ---------- PDF 標註 ---------- */
+
+.pdf-annot-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.pdf-annot-highlight {
+  position: absolute;
+  background: rgba(255, 214, 0, 0.38);
+  border-radius: 2px;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.pdf-annot-highlight.green {
+  background: rgba(61, 220, 132, 0.34);
+}
+
+.pdf-annot-highlight.pink {
+  background: rgba(255, 107, 160, 0.34);
+}
+
+.pdf-annot-highlight:hover {
+  background: rgba(255, 214, 0, 0.58);
+}
+
+.pdf-annot-note {
+  position: absolute;
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+  border-radius: 50% 50% 50% 4px;
+  background: #ffd23f;
+  color: #3a2f00;
+  border: 1px solid #b99200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  pointer-events: auto;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+
+.pdf-annot-note:hover {
+  background: #ffe27a;
+}
+
+.workspace.note-mode .pdf-page,
+.workspace.highlight-mode .pdf-page {
+  cursor: crosshair;
+}
+
+/* 螢光模式下禁止捲動，否則拖曳會被瀏覽器當成 scroll 而取消 pointer 事件 */
+.workspace.highlight-mode .pdf-page,
+.workspace.highlight-mode .pdf-page * {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.pdf-drag-rect {
+  position: absolute;
+  background: rgba(255, 214, 0, 0.35);
+  border: 1px solid rgba(255, 214, 0, 0.9);
+  pointer-events: none;
+  z-index: 3;
+}
+
+.annot-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(8, 10, 14, 0.62);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+}
+
+.annot-modal[hidden] {
+  display: none;
+}
+
+.annot-card {
+  width: min(520px, 100%);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.6);
+}
+
+.annot-card h2 {
+  font-size: 15px;
+  margin: 0 0 10px;
+  font-weight: 600;
+}
+
+.annot-card textarea {
+  width: 100%;
+  min-height: 110px;
+  resize: vertical;
+  background: #12151a;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px;
+  font-family: inherit;
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.annot-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.annot-actions .spacer {
+  flex: 1 1 auto;
+}
+
+.annot-actions .danger {
+  color: #ffb3b3;
+  border-color: #6b3a3a;
+}
+
+.annot-actions .primary {
+  border-color: var(--accent);
+  color: #cfe0ff;
+}
+
 /* ---------- DOCX 段落編輯 ---------- */
 
 .docx-view {

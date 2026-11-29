@@ -39,6 +39,8 @@ TXT 與 MD 的「開啟 → 編輯 → 存回原檔」、PDF 閱讀，在 Window
 | Android PDF 文字層與搜尋 | 通過（"PDF" 5 筆，↑↓ 跳頁高亮）| `docs/evidence/and-38-dbg-after.png`、`and-39-search-next.png` |
 | Android DOCX 段落清單 | 通過（5 段）| `docs/evidence/and-41-docx-list.png` |
 | Android DOCX 編輯與存回 | 通過，Word 讀回無修復 | `docs/evidence/and-42-docx-edit.png`、`and-44-docx-saved.png`、`docx-android-dump.txt` |
+| Android PDF 備註標註 | 通過，重啟後仍在 | `docs/evidence/and-46-note-modal.png`、`and-47-note-added.png` |
+| Android PDF 螢光標註 | 通過（拖曳框選，2 個標註）| `docs/evidence/and-51-highlight2.png` |
 | Android 系統列 inset 修正 | 通過，狀態列不再與內容重疊 | `docs/evidence/and-23-top-crop.png` |
 
 **位元組驗證**：Big5 檔插入一個 `Z` 後存檔，54 → 55 bytes，
@@ -69,10 +71,13 @@ TXT 與 MD 的「開啟 → 編輯 → 存回原檔」、PDF 閱讀，在 Window
 
 ### [待決] 下一步
 
-1. **MD 預覽與編輯**（階段 2）：`pulldown-cmark`（Rust→WASM）或 marked.js，
-   左右分欄 + 即時預覽
-2. **PDF 閱讀**（階段 3）：PDF.js 接入，先只做唯讀 + 縮放 + 搜尋
-3. 若要繼續 TXT：加入編碼手動切換 UI（誤判時的逃生口）
+1. **桌面 sidecar 驗證**：目前 annotations 在桌面會因 fs scope 退回 localStorage。
+   需要放寬 capability（`fs:allow-read-text-file` / `fs:allow-write-text-file` 加
+   `allow: [{path:"**"}]`）後在 Windows 實測；放寬前不要動 Android 已驗證的寫回路徑。
+2. **PDF 標註增強**：顏色選擇、多行框選、標註列表與匯出
+3. **XLSX**（階段 5）：`calamine` + `umya-spreadsheet`
+4. **PPTX**（階段 6）：文字替換 + 頁序
+5. **打包與檔案關聯**（階段 7）：NSIS 安裝檔、APK 簽章、Tauri updater
 
 ## 環境需求
 
