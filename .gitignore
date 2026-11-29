@@ -30,3 +30,7 @@ build-aligned.apk
 
 # apksigner 產生的附檔
 *.idsig
+
+# plugin 的 Android 建置產物（由 cargo/tauri-build 產生）
+src-tauri/plugins/*/android/build/
+src-tauri/plugins/*/android/.tauri/

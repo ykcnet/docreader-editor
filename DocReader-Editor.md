@@ -56,10 +56,12 @@
 
 - Tauri 官方 dialog plugin（2.8.4，crates.io 最新）的 `open()` 使用
   `ACTION_GET_CONTENT` 且未帶 `FLAG_GRANT_WRITE_URI_PERMISSION`，
-  **導致無法存回原檔**（實測 Permission Denial，見 ADR-0001）。
-- 解法：自訂 Android plugin 改用 `ACTION_OPEN_DOCUMENT` + 讀寫 + persistable 授權，
-  並以 `OpenableColumns.DISPLAY_NAME` 取得真實檔名（目前顯示成 document id）。
-- 此問題未解前，Android 端編輯功能等同唯讀。
+  **無法存回原檔**（實測 Permission Denial）。
+- **已解決**：本專案自製 `src-tauri/plugins/saf-document/`，改用
+  `ACTION_OPEN_DOCUMENT` + 讀寫 + persistable 授權，並以
+  `OpenableColumns.DISPLAY_NAME` 取得真實檔名。
+- 因此 Android 端的 `open` 一律走這個 plugin；桌面端仍用官方 dialog plugin。
+- 注意：`content://` URI 不可用路徑推導檔名，必須相信 plugin 回傳的 `name`。
 
 ### 授權
 
@@ -89,6 +91,7 @@ DocReader-Editor/
 ├─ src-tauri/               # Tauri 2 外殼（Windows + Android 共用）
 │  ├─ src/lib.rs
 │  ├─ capabilities/
+│  ├─ plugins/saf-document/ # 自製 Android SAF plugin（讀寫授權 + 真實檔名）
 │  └─ gen/android/          # Android 專案（tauri android init 產生）
 ├─ tools/                   # 建置與驗證腳本
 ├─ docs/
@@ -102,8 +105,8 @@ DocReader-Editor/
 
 | 階段 | 內容 | 狀態 |
 |---|---|---|
-| 0 | 骨架：Tauri 2 雙平台可開檔存檔、`FileGateway` 抽象、建置管線 | Windows ✅／Android 讀 ✅、寫 ❌ |
-| 1 | TXT 編碼核心（Rust WASM）+ **Android SAF 寫回修正** | 編碼 ✅／SAF 待解 |
+| 0 | 骨架：Tauri 2 雙平台可開檔存檔、`FileGateway` 抽象、建置管線 | ✅ 雙平台皆通 |
+| 1 | TXT 編碼核心（Rust WASM）+ Android SAF 寫回 | ✅ 完成 |
 | 2 | MD 預覽與編輯 | 未開始 |
 | 3 | PDF 閱讀 + sidecar 標註 | 未開始 |
 | 4 | DOCX 閱讀 + 文字節點就地編輯 | 未開始 |

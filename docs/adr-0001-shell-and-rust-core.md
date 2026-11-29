@@ -1,7 +1,7 @@
 # ADR-0001 外殼選擇與 Rust 核心形態
 
 - 日期：2026-11-29
-- 狀態：**已驗證**（Windows 全通、Android 讀取通過、Android 寫回失敗待解）
+- 狀態：**已驗證並修復**（Windows 全通、Android 讀寫皆通）
 - 決策者：專案擁有者 + AI 協作
 
 ## 背景
@@ -54,11 +54,11 @@ Rust 只負責解析與轉換這類「重活」。
 | Windows 啟動 | 成功，UI 正常（`docs/evidence/win-spike.png`） |
 | Android 啟動 | 成功，自我測試 4/4（`docs/evidence/and-01-boot.png`） |
 | Android SAF 讀取 | 成功，正確判定 Big5 + CRLF（`docs/evidence/and-06-opened.png`） |
-| Android SAF 寫回原檔 | **失敗**（見下） |
+| Android SAF 寫回原檔 | **成功**（`docs/evidence/and-14-saved.png`）：54 → 55 bytes，僅插入 1 byte `0x5A`，其餘位元組完全不變 |
 
-## 未解問題：Android 無法存回原檔
+## 已解決：Android 無法存回原檔
 
-**現象**（`docs/evidence/and-10-after-save.png`）：
+**原始問題**（`docs/evidence/and-10-after-save.png`）：
 
 ```
 failed to open file: Permission Denial: writing
@@ -72,19 +72,14 @@ requires android.permission.MANAGE_DOCUMENTS, or grantUriPermission()
   → 只拿到臨時讀取授權，永遠沒有寫入授權
 - `save()` 使用 `Intent.ACTION_CREATE_DOCUMENT` → 新建檔案時才有讀寫授權
 
-**附帶缺陷**：`GET_CONTENT` 回傳的 URI 是 `document%3A1000040345`，
-導致檔名顯示成 `1000040345` 而非真實檔名。
+**解法（已實作並在實機驗證）**：自製 plugin `src-tauri/plugins/saf-document/`
 
-**可行解法**（尚未實作）：
+- Kotlin 端改用 `ACTION_OPEN_DOCUMENT`，加上
+  `FLAG_GRANT_READ_URI_PERMISSION | FLAG_GRANT_WRITE_URI_PERMISSION | FLAG_GRANT_PERSISTABLE_URI_PERMISSION`
+- 取得 URI 後呼叫 `takePersistableUriPermission` 保留授權
+- 以 `OpenableColumns.DISPLAY_NAME` / `SIZE` 查真實檔名（順帶修掉檔名顯示 document id 的缺陷）
+- Rust 端以 `register_android_plugin` 註冊，前端改用 `plugin:saf-document|open_document`
+- 讀寫檔案仍交給 `tauri-plugin-fs`（授權由對方提供，plugin 本身只負責選檔）
 
-| 方案 | 做法 | 影響 |
-|---|---|---|
-| A（建議）| 自訂 Android plugin：`ACTION_OPEN_DOCUMENT` + `FLAG_GRANT_READ_URI_PERMISSION \| FLAG_GRANT_WRITE_URI_PERMISSION \| FLAG_GRANT_PERSISTABLE_URI_PERMISSION`，並 `takePersistableUriPermission`；檔名改查 `OpenableColumns.DISPLAY_NAME` | 真正支援存回原檔，約 100 行 Kotlin |
-| B | 存檔一律走「另存新檔」（`ACTION_CREATE_DOCUMENT`） | 零改動，但每次存檔都要選路徑、產生新檔 |
-| C | fork dialog plugin 並 patch | 維護成本高，不建議 |
-
-## 後果
-
-- 原本「檔案關聯（雙擊開啟）」的階段 6 風險降低：單一外殼只需處理一套 intent / registry
-- 但 Android 的「存回原檔」從「假設可用」變成「必須自訂 plugin」，需排入階段 1
-- 若方案 A 失敗，整個 Android 編輯功能要退化成唯讀，需及早決定
+**驗證結果**：Big5 中文檔「開檔 → 插入一個 `Z` → 存檔」後，
+54 → 55 bytes，前 23 bytes 與後 31 bytes 與原檔完全一致，CRLF 未被改動。

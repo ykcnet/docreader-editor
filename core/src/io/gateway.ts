@@ -6,6 +6,7 @@
 //
 // 未來若某平台需要自訂實作（例如 Capacitor），只需新增一個 FileGateway。
 
+import { invoke } from "@tauri-apps/api/core";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { readFile, writeFile } from "@tauri-apps/plugin-fs";
 
@@ -36,6 +37,17 @@ const TEXT_FILTERS = [
   { name: "純文字", extensions: ["txt", "md", "text", "log", "csv"] },
 ];
 
+interface SafPicked {
+  uri: string;
+  name: string;
+  size: number;
+}
+
+/** 是否在 Android 上執行（Tauri Android WebView 的 UA 含 Android） */
+function isAndroid(): boolean {
+  return /Android/i.test(navigator.userAgent);
+}
+
 export function isTauri(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
@@ -59,6 +71,19 @@ class TauriGateway implements FileGateway {
   readonly kind = "tauri" as const;
 
   async openText(): Promise<OpenedFile | null> {
+    // Android：走自訂 plugin（ACTION_OPEN_DOCUMENT + 讀寫授權 + 真實檔名）
+    if (isAndroid()) {
+      const picked = await invoke<SafPicked | null>(
+        "plugin:saf-document|open_document",
+      ).catch((e: unknown) => {
+        if (String(e).includes("cancelled")) return null;
+        throw e;
+      });
+      if (!picked) return null;
+      const bytes = await readFile(picked.uri);
+      return { path: picked.uri, name: picked.name || displayName(picked.uri), bytes };
+    }
+
     const selected = await openDialog({
       multiple: false,
       directory: false,

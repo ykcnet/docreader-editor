@@ -3,47 +3,52 @@
 - 更新日期：2026-11-29
 - 專案根目錄：`M:\dev\projects\DocReader-Editor`
 
-## 目前狀態（階段 0 / 1 進行中）
+## 目前狀態：階段 0 與階段 1 完成
 
-### [已做] 架構底定
+TXT 的「開啟 → 編輯 → 存回原檔」在 Windows 與 Android 都已在實機驗證通過。
 
-- Tauri 2 單一外殼同時支援 Windows 與 Android，**Capacitor 已放棄**
-- Rust `textcodec` crate 編成 WASM，負責編碼偵測與換行／BOM 保留
+### [已做] 架構
+
+- Tauri 2 單一外殼同時支援 Windows 與 Android（Capacitor 不採用）
+- Rust `textcodec` crate 編成 WASM：UTF-8 / Big5 / GB18030 偵測、BOM 與換行保留
 - 檔案存取走 `core/src/io/gateway.ts` 抽象（Tauri / 瀏覽器兩種實作）
+- 自製 `src-tauri/plugins/saf-document/`：解決官方 dialog plugin 無法寫回原檔的問題
 - 決策文件：`docs/adr-0001-shell-and-rust-core.md`
 
-### [已做] 可執行成果
+### [證據] 驗證結果
 
-| 項目 | 指令 | 結果 |
+| 項目 | 結果 | 證據 |
 |---|---|---|
-| 編碼核心單元測試 | `cargo test --manifest-path core/crates/textcodec/Cargo.toml` | 5/5 通過 |
-| WASM 建置 | `pnpm wasm` | 232 KB |
-| 前端建置 | `pnpm core:build` | 通過 |
-| Windows 建置 | `pnpm tauri build --no-bundle` | `src-tauri/target/release/docreader-editor.exe`（11.0 MB）|
-| Android 建置 | `pnpm tauri android build --apk --target aarch64` | 12.4 MB APK（簽章後）|
+| 編碼核心單元測試 | 5/5 | `cargo test --manifest-path core/crates/textcodec/Cargo.toml` |
+| WebView 自我測試 | 4/4 | `docs/evidence/core-dom.html` |
+| Windows 啟動 | 通過 | `docs/evidence/win-spike.png` |
+| Android 啟動 + 自我測試 | 4/4 | `docs/evidence/and-01-boot.png` |
+| Android SAF 開檔（Big5/CRLF） | 通過，檔名正確 | `docs/evidence/and-12-opened-plugin.png` |
+| Android 存回原檔 | 通過 | `docs/evidence/and-14-saved.png` |
 
-### [證據] 實機與瀏覽器驗證
+**位元組驗證**：Big5 檔插入一個 `Z` 後存檔，54 → 55 bytes，
+前 23 bytes 與後 31 bytes 與原檔完全一致，CRLF 未變（「不破壞原檔」成立）。
 
-- Windows 啟動畫面：`docs/evidence/win-spike.png`
-- 瀏覽器（Edge headless，同 WebView2 引擎）自我測試 4/4：`docs/evidence/core-dom.html`
-- Android 實機（23078PND5G / Android 16 / arm64）自我測試 4/4：`docs/evidence/and-01-boot.png`
-- Android SAF 開檔成功，正確判定 **Big5 + CRLF**：`docs/evidence/and-06-opened.png`
+### [已做] 產物尺寸
 
-### [限制] Android 無法存回原檔（目前最大阻塞）
+- Windows exe：11.0 MB
+- Android APK（aarch64, signed）：13.2 MB
+- WASM：232 KB
 
-- 現象：`Permission Denial: writing content://... requires MANAGE_DOCUMENTS, or grantUriPermission()`
-- 證據：`docs/evidence/and-10-after-save.png`
-- 根因：`tauri-plugin-dialog 2.8.4`（crates.io 最新）的 `open()` 用 `ACTION_GET_CONTENT`
-  且未帶任何 `FLAG_GRANT_*`，只給臨時讀取授權
-- 附帶缺陷：檔名顯示成 `1000040345`（document id），非真實檔名
+### [限制] Android 端注意事項
 
-### [待決] 下一步二選一
+- `adb shell input` 在小米 HyperOS 上間歇性被 `INJECT_EVENTS` 拒絕，
+  自動化點擊不可靠；UI 驗證可能要人工操作
+- `content://` URI 不能推導檔名，必須使用 plugin 回傳的 `name`
+- 無線偵錯與 USB 偵錯不能同時連（會出現 `more than one device`），
+  請先 `adb disconnect` 或用 `ANDROID_SERIAL` 指定
 
-1. **自訂 Android plugin（建議）**：`ACTION_OPEN_DOCUMENT` + 讀寫 + persistable 授權，
-   並以 `OpenableColumns.DISPLAY_NAME` 取檔名。約 100 行 Kotlin，需重新編 APK。
-2. **改用「另存新檔」流程**：`ACTION_CREATE_DOCUMENT` 每次給寫授權，零改動但 UX 較差。
+### [待決] 下一步
 
-決策前不要動 `core/src/io/gateway.ts` 的介面。
+1. **MD 預覽與編輯**（階段 2）：`pulldown-cmark`（Rust→WASM）或 marked.js，
+   左右分欄 + 即時預覽
+2. **PDF 閱讀**（階段 3）：PDF.js 接入，先只做唯讀 + 縮放 + 搜尋
+3. 若要繼續 TXT：加入編碼手動切換 UI（誤判時的逃生口）
 
 ## 環境需求
 
@@ -60,16 +65,30 @@
 | JDK | `M:\dev\tools\jdk` 21.0.13 |
 | Gradle | 由 wrapper 下載 9.6.1 |
 
+## 建置與安裝
+
+```powershell
+pnpm wasm                                  # Rust → WASM
+pnpm tauri build --no-bundle               # Windows exe
+pnpm tauri android build --apk --target aarch64   # Android APK（unsigned）
+
+# 簽章（測試用 keystore）
+$bt = "M:\dev\tools\android-sdk\build-tools\36.0.0"
+& "$bt\zipalign.exe" -p -f 4 <unsigned.apk> build-aligned.apk
+& "$bt\apksigner.bat" sign --ks tools\dev-keystore.jks `
+  --ks-pass pass:docreader --key-pass pass:docreader --out docreader-spike.apk build-aligned.apk
+adb install -r docreader-spike.apk
+```
+
 ## 已知環境雷
 
-- pnpm 12 的設定搬到 `core/pnpm-workspace.yaml`，且 `allowBuilds` 需寫成 mapping
-  （`esbuild: true`），寫成 list 會 `ERR_PNPM_INVALID_SETTING`
-- wasm-pack 內附 binaryen 太舊，`wasm-opt` 會因 bulk-memory 失敗；
-  已在 `core/crates/textcodec/Cargo.toml` 設 `wasm-opt = false`
+- pnpm 12 的設定在 `core/pnpm-workspace.yaml`，`allowBuilds` 必須是 mapping
+  （`esbuild: true`）；寫成 list 會 `ERR_PNPM_INVALID_SETTING`
+- wasm-pack 內附 binaryen 太舊 → `wasm-opt = false`（已寫在 crate 的 Cargo.toml）
 - Rust `[profile.release] strip = true` 會讓 wasm-bindgen 偵測不到 target features，**不要開**
-- PowerShell 5.1 讀無 BOM 的 UTF-8 `.ps1` 會亂碼 → `tools/*.ps1` 註解一律用 ASCII
-- 小米 HyperOS 的 `adb shell input` 被 `INJECT_EVENTS` 擋（USB／無線都一樣），
-  無法自動化點擊，UI 驗證需人工操作
+- PowerShell 5.1 讀無 BOM 的 UTF-8 `.ps1` 會亂碼 → `tools/*.ps1` 註解一律 ASCII
+- 小米 HyperOS 的 `adb shell input` 會被 `INJECT_EVENTS` 擋（USB／無線都一樣）
+- `adb` 同時看到 USB 與無線兩條連線時，所有指令都會 `more than one device`
 
 ## 驗證指令
 
@@ -82,7 +101,8 @@ powershell -File tools\verify-file.ps1               # 拉檔並與 fixture 逐�
 ## 測試樣本
 
 `docs/fixtures/`：`sample-big5-crlf.txt`、`sample-utf8-bom.txt`、`sample-utf8-lf.md`
-（裝置上放在 `/sdcard/Download/DocReaderTest/`）
+（裝置上：`/sdcard/Download/DocReaderTest/`；注意 `sample-big5-crlf.txt`
+已被測試改過，內容多了一個 `Z`）
 
 ## 注意
 

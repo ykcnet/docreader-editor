@@ -111,7 +111,10 @@ async function saveFile(forceAs: boolean): Promise<void> {
     }
     if (target) {
       state.path = target;
-      state.name = displayName(target);
+      // 只在「另存新檔」時更新檔名：
+      // Android 的 content:// URI 取不到真實檔名，重算會把 plugin 提供的
+      // DISPLAY_NAME 蓋成 document id（例：1000040345）。
+      if (forceAs) state.name = displayName(target);
     }
     state.size = bytes.length;
     state.dirty = false;

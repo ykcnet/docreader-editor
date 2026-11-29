@@ -1,0 +1,7 @@
+"$schema" = "schemas/schema.json"
+
+[default]
+description = """
+允許使用 Android 文件選擇器開啟檔案，並取得可讀寫的原檔 URI（含 persistable 授權）。
+"""
+permissions = ["allow-open-document"]
