@@ -680,62 +680,6 @@ async function persistAnnotations(): Promise<void> {
   }
 }
 
-/** 從文字層取出被矩形覆蓋的文字（錨定摘要用） */
-function textInside(pageEl: HTMLElement, rect: Rect): string {
-  const box = pageEl.getBoundingClientRect();
-  const abs = {
-    left: box.left + rect.x * box.width,
-    top: box.top + rect.y * box.height,
-    right: box.left + (rect.x + rect.w) * box.width,
-    bottom: box.top + (rect.y + rect.h) * box.height,
-  };
-  const parts: string[] = [];
-  for (const span of pageEl.querySelectorAll(".textLayer span")) {
-    const r = span.getBoundingClientRect();
-    if (r.width < 1 || r.height < 1) continue;
-    const covered =
-      Math.max(0, Math.min(r.right, abs.right) - Math.max(r.left, abs.left)) *
-      Math.max(0, Math.min(r.bottom, abs.bottom) - Math.max(r.top, abs.top));
-    if (covered > r.width * r.height * 0.35) {
-      parts.push(span.textContent ?? "");
-    }
-  }
-  return parts.join("").slice(0, 500);
-}
-
-/**
- * 把拖曳框轉成「多行」矩形：逐個文字 span 取實際位置，
- * 讓螢光沿文字行分布，而不是一個大色塊。框不到文字時退回原本的矩形。
- */
-function rectsForDrag(pageEl: HTMLElement, dragRect: Rect): Rect[] {
-  const box = pageEl.getBoundingClientRect();
-  const abs = {
-    left: box.left + dragRect.x * box.width,
-    top: box.top + dragRect.y * box.height,
-    right: box.left + (dragRect.x + dragRect.w) * box.width,
-    bottom: box.top + (dragRect.y + dragRect.h) * box.height,
-  };
-  const rects: Rect[] = [];
-  const seen = new Set<string>();
-  for (const span of pageEl.querySelectorAll(".textLayer span")) {
-    const r = span.getBoundingClientRect();
-    if (r.width < 2 || r.height < 2) continue;
-    const covered =
-      Math.max(0, Math.min(r.right, abs.right) - Math.max(r.left, abs.left)) *
-      Math.max(0, Math.min(r.bottom, abs.bottom) - Math.max(r.top, abs.top));
-    if (covered <= r.width * r.height * 0.35) continue;
-    const key = `${Math.round(r.top)}:${Math.round(r.left)}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    rects.push({
-      x: (r.left - box.left) / box.width,
-      y: (r.top - box.top) / box.height,
-      w: r.width / box.width,
-      h: r.height / box.height,
-    });
-  }
-  return rects.length ? rects : [dragRect];
-}
 
 function closeNoteModal(): void {
   $("annot-modal").hidden = true;
@@ -1869,13 +1813,14 @@ pdfView.addEventListener("pointerup", () => {
   if (!pageEl) return;
   if (rect.w < 0.01 || rect.h < 0.005) return; // 太小視為誤觸
 
+  // 以拖曳矩形建立標註（逐行與文字錨定待修，見 ADR-0005）
   const h: HighlightAnnot = {
     id: createId(),
     type: "highlight",
     page,
     color: annotColor,
-    rects: rectsForDrag(pageEl, rect),
-    text: textInside(pageEl, rect),
+    rects: [rect],
+    text: "",
     createdAt: Date.now(),
   };
   annotations.push(h);

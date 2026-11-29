@@ -87,9 +87,9 @@
 
 ## [待決] 下一步
 
-1. **PDF 標註的文字錨定壞了**：文字層 span 的座標落在畫面頂端（實測 `span0=49,407`，
-   頁面在 y≈1166），導致框選抓不到文字、逐行高亮退化成單一矩形。
-   要先查 `setLayerDimensions` / `.textLayer` 的定位。詳見 ADR-0005。
+1. **PDF 標註的文字錨定**：高亮位置與顏色都正常，但抓不到文字
+   （Android WebView 下 span 交集與 `caretRangeFromPoint` 都失敗；
+   診斷數據見 ADR-0005）。列表目前顯示頁碼。
 2. **安裝檔實機驗證**：NSIS 安裝後雙擊 .docx/.pdf 是否正確帶入（需人工同意安裝）
 3. Tauri updater（需 HTTPS 端點與金鑰）
 4. ODS 重複列/欄的編輯、PDF 標註匯入
