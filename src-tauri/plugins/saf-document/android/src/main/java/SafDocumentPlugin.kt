@@ -29,28 +29,10 @@ class SafDocumentPlugin(private val activity: Activity) : Plugin(activity) {
   fun openDocument(invoke: Invoke) {
     val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
     intent.addCategory(Intent.CATEGORY_OPENABLE)
+    // 不設 EXTRA_MIME_TYPES：某些格式（例如 .odp）在 Android 的 MIME 對照表裡
+    // 沒有登記，會被選檔器直接隱藏。本 App 以「內容」判斷格式，因此開放所有檔案，
+    // 由前端依副檔名/內容分派。
     intent.type = "*/*"
-    intent.putExtra(
-      Intent.EXTRA_MIME_TYPES,
-      arrayOf(
-        "text/plain",
-        "text/markdown",
-        "text/csv",
-        "application/pdf",
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "application/vnd.oasis.opendocument.text",
-        "application/vnd.oasis.opendocument.spreadsheet",
-        "application/vnd.oasis.opendocument.presentation",
-        "application/vnd.oasis.opendocument.text-template",
-        "application/vnd.oasis.opendocument.spreadsheet-template",
-        "application/vnd.oasis.opendocument.presentation-template",
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        "application/vnd.ms-excel.sheet.macroEnabled.12",
-        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-        "application/zip",
-        "application/octet-stream"
-      )
-    )
     intent.addFlags(
       Intent.FLAG_GRANT_READ_URI_PERMISSION or
         Intent.FLAG_GRANT_WRITE_URI_PERMISSION or

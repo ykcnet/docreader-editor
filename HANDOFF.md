@@ -17,7 +17,7 @@
 | DOCX | ✅ 段落 | ✅ 段落就地替換 | 雙平台（Word 開啟無修復）|
 | ODT | ✅ 段落／標題 | ✅ 段落替換 | Android |
 | ODS | ✅ 工作表／表格 | ✖ 唯讀 | Android |
-| ODP | ✅ 投影片文字 | ✅ 文字片段 | ⚠️ 僅單元測試 |
+| ODP | ✅ 投影片文字 | ✅ 文字片段 | Android |
 | XLSX | ✅ 工作表／表格 | ✅ 儲存格 | Android（Excel 開啟無修復）|
 | PPTX | ✅ 投影片文字 | ✅ 文字片段 | Android（PowerPoint 開啟無修復）|
 
@@ -74,17 +74,18 @@
 - XLSX：不保留公式（寫入值即覆蓋）、讀取上限 500 列 × 60 欄、圖表不顯示
 - ODS：唯讀
 - PPTX：不支援頁面重排與新增形狀
-- ODP：尚未實機端到端驗證（單元測試通過）
+- ODP：不支援頁面重排；`.odp` 在 Android 選檔器「最近」可能看不到
+  （MIME 未登記，已改為不限制檔案類型）
 - DOCX / ODT / ODP / PPTX：只改文字，不動版面；段落內局部樣式會被統一
 - PDF：搜尋不支援跨 text span 的長字串高亮
 
 ## [待決] 下一步
 
-1. **ODP 實機驗證**（唯一沒在裝置上跑過的編輯路徑）
-2. **階段 7 打包**：NSIS 安裝檔、正式 APK 簽章（金鑰放 `M:\dev\shared\secrets`）、
+1. **階段 7 打包**：NSIS 安裝檔、正式 APK 簽章（金鑰放 `M:\dev\shared\secrets`）、
    Tauri updater、Windows 檔案關聯（`docreader-editor.exe <file>` 已可用）
-3. ODS 編輯、PPTX 頁序重排
-4. PDF 標註增強（顏色、多行框選、標註列表／匯出）
+2. ODS 編輯、PPTX 頁序重排
+3. PDF 標註增強（顏色、多行框選、標註列表／匯出）
+4. 確認「不限制檔案類型」後，Android 選檔器能否用瀏覽方式選到 `.odp`
 
 ## 環境需求
 

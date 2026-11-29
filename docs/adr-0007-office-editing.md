@@ -61,10 +61,23 @@ ODT 因而落到「純文字存檔」分支，用空的 textarea 內容編碼後
 | Android XLSX 編輯 → 存回 | Excel 開啟無修復；Second!A2 = 999，其他工作表不變 |
 | Android ODT 編輯 → 存回 | 986 bytes、`mimetype` 第一、XML 合法、其他段落不變 |
 | Android PPTX 文字替換 → 存回 | PowerPoint 開啟無修復；第 1 張內文 = `EDITED2` |
-| ODP 文字替換 | 僅單元測試（裝置的「最近」清單沒出現 .odp）|
+| Android ODP 文字替換 → 存回 | 903 bytes、XML 合法、第 2 張不變 |
+| ODP 文字替換 | ✅ 實機驗證（內容偵測為 ODP，與副檔名無關）|
+
+### Android 選檔器看不到 `.odp`（已處理）
+
+實測 `.odp` 在 DocumentsUI 的「最近」與搜尋中都找不到，
+原因是 Android 的 MIME 對照表沒有登記 `application/vnd.oasis.opendocument.presentation`，
+即使 `EXTRA_MIME_TYPES` 有列也一樣被過濾掉。
+
+**修法**：`SafDocumentPlugin` 不再設定 `EXTRA_MIME_TYPES`，只保留 `type = "*/*"`，
+讓所有檔案都能選；格式由 App 以「內容」判斷（`odf_kind()` 讀 ZIP 的 mimetype）。
+
+**已知殘留**：「最近」清單仍依賴 MediaStore 索引，未被索引的 `.odp`
+可能不會出現在最近使用；改用「檔案／下載」瀏覽應可看到（尚未逐一驗證）。
 
 證據：`docs/evidence/sample-xlsx-edited.xlsx`、`sample-odt-edited.odt`、
-`sample-pptx-edited.pptx`、`xlsx-edited-dump.txt`、`pptx-edited-dump.txt`
+`sample-pptx-edited.pptx`、`odp-verify-edited.odt`、`and-75-odp-open.png`
 
 ## 已知限制
 
@@ -72,4 +85,5 @@ ODT 因而落到「純文字存檔」分支，用空的 textarea 內容編碼後
 - 大檔：讀取上限 500 列 × 60 欄；超過會被截斷（未提示）
 - ODT/ODP：只改文字，不動版面與樣式細節
 - PPTX：不支援頁面重排與新增形狀
-- ODP 尚未在實機端到端驗證
+- `.odp` 在 Android 選檔器的「最近」可能看不到（MIME 未登記）；
+  已改為不限制檔案類型，改用「檔案／下載」瀏覽應可選到
