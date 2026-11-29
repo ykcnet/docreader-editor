@@ -1,8 +1,9 @@
-// DocReader spike：驗證 Tauri 外殼（含 Android SAF）+ Rust WASM 核心。
+// DocReader spike：Tauri 外殼（Windows / Android）+ Rust WASM 核心。
 //
-// 目前支援：
+// 支援：
 // - TXT：編碼偵測（UTF-8 / Big5 / GB18030）、BOM 與換行保留
 // - MD：編輯 + 即時預覽（Rust pulldown-cmark，raw HTML 轉義）
+// - PDF：唯讀閱讀（PDF.js，連續／單頁、縮放、頁碼）
 
 import initTextcodec, {
   detect_and_decode,
@@ -13,10 +14,14 @@ import initMdrender, {
   render_markdown,
   version as mdrenderVersion,
 } from "../pkg/mdrender/mdrender";
-import { createGateway, displayName } from "./io/gateway";
+import { confirmOpen, createGateway, displayName } from "./io/gateway";
+import type { PdfMode, PdfViewer } from "./viewers/pdf";
 
-type DocKind = "txt" | "md";
+type DocKind = "txt" | "md" | "pdf";
 type ViewMode = "edit" | "preview";
+
+/** PDF 超過這個大小就先提醒使用者 */
+const LARGE_PDF_BYTES = 100 * 1024 * 1024;
 
 interface DocState {
   path: string | null;
@@ -47,6 +52,11 @@ const editor = $<HTMLTextAreaElement>("editor");
 const preview = $<HTMLElement>("preview");
 const workspace = $<HTMLElement>("workspace");
 const viewToggle = $<HTMLElement>("view-toggle");
+const pdfView = $<HTMLElement>("pdf-view");
+const pdfControls = $<HTMLElement>("pdf-controls");
+const pdfPageInput = $<HTMLInputElement>("pdf-page-input");
+const pdfPageTotal = $<HTMLElement>("pdf-page-total");
+const pdfZoomLabel = $<HTMLElement>("pdf-zoom-label");
 const btnOpen = $<HTMLButtonElement>("btn-open");
 const btnSave = $<HTMLButtonElement>("btn-save");
 const btnSaveAs = $<HTMLButtonElement>("btn-saveas");
@@ -54,6 +64,8 @@ const btnTest = $<HTMLButtonElement>("btn-test");
 const logEl = $<HTMLElement>("log");
 
 const gateway = createGateway();
+let viewer: PdfViewer | null = null;
+let autoFit = true;
 
 function log(msg: string, kind: "ok" | "err" | "" = ""): void {
   const line = document.createElement("div");
@@ -69,34 +81,44 @@ function fmtSize(n: number): string {
   return `${(n / 1024 / 1024).toFixed(2)} MB`;
 }
 
-function isMarkdownName(name: string): boolean {
-  return /\.(md|markdown|mdown|mkd)$/i.test(name);
+function detectKind(name: string): DocKind {
+  if (/\.pdf$/i.test(name)) return "pdf";
+  if (/\.(md|markdown|mdown|mkd)$/i.test(name)) return "md";
+  return "txt";
 }
 
 function refreshInfo(): void {
+  const label =
+    state.kind === "pdf" ? "PDF" : state.kind === "md" ? "Markdown" : "純文字";
   $("info-name").textContent = state.name || "尚未開啟檔案";
-  $("info-kind").textContent = state.name
-    ? state.kind === "md"
-      ? "Markdown"
-      : "純文字"
-    : "";
-  $("info-encoding").textContent = state.name
-    ? `${state.encoding}${state.bom ? " (BOM)" : ""}`
-    : "";
-  $("info-eol").textContent = state.name ? state.eol : "";
+  $("info-kind").textContent = state.name ? label : "";
+  $("info-encoding").textContent =
+    !state.name || state.kind === "pdf"
+      ? ""
+      : `${state.encoding}${state.bom ? " (BOM)" : ""}`;
+  $("info-eol").textContent =
+    state.name && state.kind !== "pdf" ? state.eol : "";
   $("info-size").textContent = state.name
     ? `${fmtSize(state.size)}${state.dirty ? " → 已修改" : ""}`
     : "";
   $("info-dirty").textContent = state.dirty ? "●" : "";
-  btnSave.disabled = !state.name;
+  btnSave.disabled = !state.name || state.kind === "pdf";
   btnSaveAs.disabled = !state.name;
   document.title = `${state.dirty ? "*" : ""}${state.name || "DocReader Editor"}`;
 }
 
 function setKind(kind: DocKind): void {
+  const previous = state.kind;
   state.kind = kind;
   workspace.dataset.mode = kind;
   viewToggle.hidden = kind !== "md";
+  pdfControls.hidden = kind !== "pdf";
+
+  if (kind !== "pdf" && previous === "pdf") {
+    viewer?.destroy();
+    viewer = null;
+  }
+
   if (kind === "md") {
     setView("edit");
     renderPreview();
@@ -130,6 +152,64 @@ function renderPreview(): void {
   }
 }
 
+function updatePdfControls(page: number, total: number, scale: number): void {
+  pdfPageInput.value = String(page);
+  pdfPageTotal.textContent = String(total);
+  pdfZoomLabel.textContent = `${Math.round(scale * 100)}%`;
+  $<HTMLButtonElement>("pdf-prev").disabled = page <= 1;
+  $<HTMLButtonElement>("pdf-next").disabled = page >= total;
+}
+
+async function openPdf(file: {
+  path: string;
+  name: string;
+  bytes: Uint8Array;
+}): Promise<void> {
+  if (file.bytes.length >= LARGE_PDF_BYTES) {
+    const mb = (file.bytes.length / 1024 / 1024).toFixed(0);
+    const ok = await confirmOpen(
+      `這個 PDF 有 ${mb} MB，開啟後可能佔用大量記憶體並讓裝置變慢。要繼續嗎？`,
+    );
+    if (!ok) {
+      log(`已取消開啟 ${file.name}（${mb} MB）`);
+      return;
+    }
+  }
+
+  state.path = file.path || null;
+  state.name = file.name;
+  state.size = file.bytes.length;
+  state.dirty = false;
+  setKind("pdf");
+  refreshInfo();
+
+  const started = performance.now();
+  try {
+    if (!viewer) {
+      const { PdfViewer } = await import("./viewers/pdf");
+      viewer = new PdfViewer(pdfView, {
+        onTotal: (total) => updatePdfControls(1, total, viewer?.zoom ?? 1),
+        onPageChange: (page) =>
+          updatePdfControls(page, viewer?.total ?? 0, viewer?.zoom ?? 1),
+        onScale: (scale) =>
+          updatePdfControls(viewer?.page ?? 1, viewer?.total ?? 0, scale),
+        onError: (message) => log(message, "err"),
+      });
+    }
+    await viewer.load(file.bytes);
+    autoFit = true;
+    viewer.setMode("scroll");
+    updatePdfControls(1, viewer.total, viewer.zoom);
+    const ms = Math.round(performance.now() - started);
+    log(
+      `開啟 ${file.name} — ${fmtSize(file.bytes.length)}，共 ${viewer.total} 頁（${ms} ms）`,
+      "ok",
+    );
+  } catch (e) {
+    log(`PDF 開啟失敗：${String(e)}`, "err");
+  }
+}
+
 function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
@@ -138,8 +218,15 @@ function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
 
 async function openFile(): Promise<void> {
   try {
-    const file = await gateway.openText();
+    const file = await gateway.openFile();
     if (!file) return;
+
+    const kind = detectKind(file.name);
+    if (kind === "pdf") {
+      await openPdf(file);
+      return;
+    }
+
     const result = detect_and_decode(file.bytes);
     editor.value = result.text;
     state.path = file.path || null;
@@ -149,7 +236,7 @@ async function openFile(): Promise<void> {
     state.eol = result.eol;
     state.size = file.bytes.length;
     state.dirty = false;
-    setKind(isMarkdownName(file.name) ? "md" : "txt");
+    setKind(kind);
     refreshInfo();
     log(
       `開啟 ${file.name} — ${fmtSize(file.bytes.length)}, 編碼 ${result.encoding}` +
@@ -163,7 +250,7 @@ async function openFile(): Promise<void> {
 }
 
 async function saveFile(forceAs: boolean): Promise<void> {
-  if (!state.name) return;
+  if (!state.name || state.kind === "pdf") return;
   try {
     const bytes = encode_with(editor.value, state.encoding, state.bom, state.eol);
     const target = await gateway.save(state.path, state.name, bytes, forceAs);
@@ -260,7 +347,7 @@ const MARKDOWN_CASES: MarkdownCase[] = [
   {
     label: "任務清單",
     src: "- [x] 完成\n- [ ] 未完成",
-    must: ["type=\"checkbox\"", "checked"],
+    must: ['type="checkbox"', "checked"],
     mustNot: [],
   },
   {
@@ -345,10 +432,62 @@ viewToggle.addEventListener("click", (e) => {
   if (view) setView(view);
 });
 
+$("pdf-mode").addEventListener("click", (e) => {
+  const btn = (e.target as HTMLElement).closest("button");
+  const mode = btn?.dataset.pdfMode as PdfMode | undefined;
+  if (!mode || !viewer) return;
+  for (const b of $("pdf-mode").querySelectorAll("button")) {
+    b.classList.toggle("active", (b as HTMLElement).dataset.pdfMode === mode);
+  }
+  viewer.setMode(mode);
+});
+
+$("pdf-prev").addEventListener("click", () => {
+  if (viewer) viewer.goToPage(viewer.page - 1);
+});
+
+$("pdf-next").addEventListener("click", () => {
+  if (viewer) viewer.goToPage(viewer.page + 1);
+});
+
+pdfPageInput.addEventListener("change", () => {
+  const n = Number.parseInt(pdfPageInput.value, 10);
+  if (viewer && Number.isFinite(n)) viewer.goToPage(n);
+});
+
+$("pdf-zoom-in").addEventListener("click", () => {
+  if (!viewer) return;
+  autoFit = false;
+  viewer.zoomBy(1.25);
+});
+
+$("pdf-zoom-out").addEventListener("click", () => {
+  if (!viewer) return;
+  autoFit = false;
+  viewer.zoomBy(0.8);
+});
+
+$("pdf-zoom-fit").addEventListener("click", () => {
+  if (!viewer) return;
+  autoFit = true;
+  viewer.fitWidth();
+});
+
+let resizeTimer: number | undefined;
+window.addEventListener("resize", () => {
+  if (state.kind !== "pdf" || !autoFit) return;
+  window.clearTimeout(resizeTimer);
+  resizeTimer = window.setTimeout(() => viewer?.fitWidth(), 200);
+});
+
 btnOpen.addEventListener("click", () => void openFile());
 btnSave.addEventListener("click", () => void saveFile(false));
 btnSaveAs.addEventListener("click", () => void saveFile(true));
 btnTest.addEventListener("click", runSelfTest);
+
+$("btn-log").addEventListener("click", () => {
+  document.body.classList.toggle("log-hidden");
+});
 
 window.addEventListener("beforeunload", (e) => {
   if (state.dirty) e.preventDefault();

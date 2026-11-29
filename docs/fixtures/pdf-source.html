@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      @page { size: A4; margin: 18mm; }
+      body { font-family: "Noto Sans TC", "Microsoft JhengHei", sans-serif; color: #111; }
+      h1 { font-size: 26pt; border-bottom: 2px solid #4c9aff; padding-bottom: 6px; }
+      h2 { font-size: 16pt; margin-top: 22px; color: #204a8f; }
+      p, li { font-size: 11.5pt; line-height: 1.8; }
+      table { border-collapse: collapse; width: 100%; margin-top: 10px; }
+      th, td { border: 1px solid #999; padding: 6px 10px; font-size: 11pt; }
+      th { background: #eef3fb; }
+      .pagebreak { page-break-before: always; }
+      .box { border: 2px dashed #4c9aff; padding: 12px; margin-top: 16px; }
+    </style>
+  </head>
+  <body>
+    <h1>DocReader PDF 測試文件</h1>
+    <p>這份 PDF 用來驗證 PDF.js 的連續捲動、單頁翻頁、縮放與頁碼。</p>
+
+    <h2>第 1 頁：文字與清單</h2>
+    <ul>
+      <li>中文排版測試：閱讀優先，編輯以不破壞原檔為準。</li>
+      <li>English line for font fallback check.</li>
+      <li>數字與符號：0123456789 ！＠＃＄％＆</li>
+    </ul>
+    <div class="box">
+      <strong>檢查點：</strong>這一頁應該完整顯示，文字不可糊掉。
+    </div>
+
+    <div class="pagebreak"></div>
+    <h2>第 2 頁：表格</h2>
+    <table>
+      <tr><th>格式</th><th>引擎</th><th>狀態</th></tr>
+      <tr><td>TXT</td><td>encoding_rs</td><td>完成</td></tr>
+      <tr><td>MD</td><td>pulldown-cmark</td><td>完成</td></tr>
+      <tr><td>PDF</td><td>PDF.js</td><td>測試中</td></tr>
+      <tr><td>DOCX</td><td>quick-xml</td><td>未開始</td></tr>
+    </table>
+    <p>這一頁用來確認跨頁捲動與縮放後的重繪是否正確。</p>
+
+    <div class="pagebreak"></div>
+    <h2>第 3 頁：長段落</h2>
+    <p>
+      文件閱讀器的核心體驗是「快速開啟、清楚呈現、不亂改原檔」。這個專案在 Windows 與
+      Android 共用同一份前端與同一份 Rust 核心，外殼由 Tauri 2 提供，格式處理則以
+      WebAssembly 模組形式載入。第三頁用來驗證多頁文件的捲動效能與記憶體回收行為。
+    </p>
+    <p>
+      若連續捲動模式下捲到第三頁仍然清楚，且往回捲時第一頁不會變成空白，代表虛擬化與
+      canvas 回收邏輯正常。
+    </p>
+    <div class="box">結束標記：第三頁底部。</div>
+  </body>
+</html>

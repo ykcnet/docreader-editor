@@ -1,7 +1,8 @@
 // 檔案存取抽象層。
 //
 // 目的：讓上層 UI 完全不認識「外殼是誰」。
-// - Tauri（Windows / Android）：對話框 + fs plugin，Android 走 SAF content:// URI
+// - Tauri（Windows / Android）：Android 走自製 saf-document plugin（可讀寫的原檔 URI），
+//   桌面走官方 dialog plugin
 // - 瀏覽器（開發備援）：<input type="file"> + 下載
 //
 // 未來若某平台需要自訂實作（例如 Capacitor），只需新增一個 FileGateway。
@@ -20,7 +21,7 @@ export interface OpenedFile {
 
 export interface FileGateway {
   readonly kind: "tauri" | "browser";
-  openText(): Promise<OpenedFile | null>;
+  openFile(): Promise<OpenedFile | null>;
   /**
    * 存檔。path 為 null 或 forceAs=true 時另存新檔。
    * 回傳實際寫入的識別碼；使用者取消則回傳 null。
@@ -33,14 +34,15 @@ export interface FileGateway {
   ): Promise<string | null>;
 }
 
-const TEXT_FILTERS = [
-  { name: "純文字", extensions: ["txt", "md", "text", "log", "csv"] },
+const DOC_FILTERS = [
+  {
+    name: "文件",
+    extensions: ["txt", "md", "markdown", "text", "log", "csv", "pdf"],
+  },
 ];
 
-interface SafPicked {
-  uri: string;
-  name: string;
-  size: number;
+export function isTauri(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
 /** 是否在 Android 上執行（Tauri Android WebView 的 UA 含 Android） */
@@ -48,8 +50,13 @@ function isAndroid(): boolean {
   return /Android/i.test(navigator.userAgent);
 }
 
-export function isTauri(): boolean {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+/** 開檔前確認（Tauri 用原生對話框，瀏覽器用 confirm） */
+export async function confirmOpen(message: string): Promise<boolean> {
+  if (isTauri()) {
+    const { ask } = await import("@tauri-apps/plugin-dialog");
+    return ask(message, { title: "DocReader", kind: "warning" });
+  }
+  return window.confirm(message);
 }
 
 /** 從路徑或 content:// URI 取出可讀檔名 */
@@ -67,10 +74,16 @@ export function displayName(raw: string): string {
   return s || raw;
 }
 
+interface SafPicked {
+  uri: string;
+  name: string;
+  size: number;
+}
+
 class TauriGateway implements FileGateway {
   readonly kind = "tauri" as const;
 
-  async openText(): Promise<OpenedFile | null> {
+  async openFile(): Promise<OpenedFile | null> {
     // Android：走自訂 plugin（ACTION_OPEN_DOCUMENT + 讀寫授權 + 真實檔名）
     if (isAndroid()) {
       const picked = await invoke<SafPicked | null>(
@@ -81,13 +94,18 @@ class TauriGateway implements FileGateway {
       });
       if (!picked) return null;
       const bytes = await readFile(picked.uri);
-      return { path: picked.uri, name: picked.name || displayName(picked.uri), bytes };
+      return {
+        path: picked.uri,
+        name: picked.name || displayName(picked.uri),
+        bytes,
+      };
     }
 
+    // 桌面：官方 dialog plugin
     const selected = await openDialog({
       multiple: false,
       directory: false,
-      filters: TEXT_FILTERS,
+      filters: DOC_FILTERS,
     });
     if (typeof selected !== "string") return null;
     const bytes = await readFile(selected);
@@ -102,7 +120,7 @@ class TauriGateway implements FileGateway {
   ): Promise<string | null> {
     let target = path;
     if (!target || forceAs) {
-      target = await saveDialog({ defaultPath: name, filters: TEXT_FILTERS });
+      target = await saveDialog({ defaultPath: name, filters: DOC_FILTERS });
       if (!target) return null;
     }
     await writeFile(target, bytes);
@@ -113,11 +131,12 @@ class TauriGateway implements FileGateway {
 class BrowserGateway implements FileGateway {
   readonly kind = "browser" as const;
 
-  async openText(): Promise<OpenedFile | null> {
+  async openFile(): Promise<OpenedFile | null> {
     return new Promise((resolve) => {
       const input = document.createElement("input");
       input.type = "file";
-      input.accept = ".txt,.md,.text,.log,.csv,text/plain";
+      input.accept =
+        ".txt,.md,.markdown,.text,.log,.csv,.pdf,text/plain,application/pdf";
       input.onchange = async () => {
         const file = input.files?.[0];
         if (!file) return resolve(null);
@@ -136,7 +155,8 @@ class BrowserGateway implements FileGateway {
     _forceAs: boolean,
   ): Promise<string | null> {
     // 瀏覽器無法寫回原檔，一律下載副本
-    const blob = new Blob([bytes as BlobPart], { type: "text/plain" });
+    const mime = /\.pdf$/i.test(name) ? "application/pdf" : "text/plain";
+    const blob = new Blob([bytes as BlobPart], { type: mime });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;

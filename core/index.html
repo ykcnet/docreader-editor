@@ -16,6 +16,7 @@
       <button id="btn-save" type="button" disabled>存檔</button>
       <button id="btn-saveas" type="button" disabled>另存</button>
       <button id="btn-test" type="button">自我測試</button>
+      <button id="btn-log" type="button">記錄</button>
       <div class="view-toggle" id="view-toggle" hidden>
         <button type="button" data-view="edit" class="active">編輯</button>
         <button type="button" data-view="preview">預覽</button>
@@ -31,13 +32,33 @@
       <span id="info-dirty" class="dirty"></span>
     </div>
 
+    <div class="pdf-controls" id="pdf-controls" hidden>
+      <div class="seg" id="pdf-mode">
+        <button type="button" data-pdf-mode="scroll" class="active">連續</button>
+        <button type="button" data-pdf-mode="page">單頁</button>
+      </div>
+      <button id="pdf-prev" type="button" aria-label="上一頁">◀</button>
+      <span class="page-indicator">
+        <input id="pdf-page-input" type="text" inputmode="numeric" value="1" aria-label="頁碼" />
+        <span>/</span>
+        <span id="pdf-page-total">0</span>
+      </span>
+      <button id="pdf-next" type="button" aria-label="下一頁">▶</button>
+      <span class="spacer"></span>
+      <button id="pdf-zoom-out" type="button" aria-label="縮小">−</button>
+      <span id="pdf-zoom-label">100%</span>
+      <button id="pdf-zoom-in" type="button" aria-label="放大">＋</button>
+      <button id="pdf-zoom-fit" type="button">適合寬度</button>
+    </div>
+
     <main class="workspace" id="workspace" data-mode="txt" data-view="edit">
       <textarea
         id="editor"
         spellcheck="false"
-        placeholder="按「開啟」選擇檔案（.txt / .md）"
+        placeholder="按「開啟」選擇檔案（.txt / .md / .pdf）"
       ></textarea>
       <div class="preview markdown-body" id="preview"></div>
+      <div class="pdf-view" id="pdf-view"></div>
     </main>
 
     <section class="log" id="log" aria-live="polite"></section>

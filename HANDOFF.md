@@ -3,18 +3,20 @@
 - 更新日期：2026-11-29
 - 專案根目錄：`M:\dev\projects\DocReader-Editor`
 
-## 目前狀態：階段 0 / 1 / 2 完成
+## 目前狀態：階段 0 / 1 / 2 / 3（閱讀）完成
 
-TXT 與 MD 的「開啟 → 編輯 → 存回原檔」在 Windows 與 Android 都已在實機驗證通過。
+TXT 與 MD 的「開啟 → 編輯 → 存回原檔」、PDF 閱讀，在 Windows 與 Android 都已在實機驗證通過。
 
 ### [已做] 架構
 
 - Tauri 2 單一外殼同時支援 Windows 與 Android（Capacitor 不採用）
 - Rust `textcodec` crate 編成 WASM：UTF-8 / Big5 / GB18030 偵測、BOM 與換行保留
 - Rust `mdrender` crate 編成 WASM：Markdown → HTML（GFM 表格式子集，raw HTML 轉義）
+- PDF：`pdfjs-dist` 6.5，連續／單頁、縮放、頁碼、虛擬化與 canvas 回收
 - 檔案存取走 `core/src/io/gateway.ts` 抽象（Tauri / 瀏覽器兩種實作）
 - 自製 `src-tauri/plugins/saf-document/`：解決官方 dialog plugin 無法寫回原檔的問題
-- 決策文件：`docs/adr-0001-shell-and-rust-core.md`、`docs/adr-0002-markdown.md`
+- **Android window insets**：`MainActivity.kt` 手動套用系統列 padding（見下方限制）
+- 決策文件：`docs/adr-0001-shell-and-rust-core.md`、`adr-0002-markdown.md`、`adr-0003-pdf.md`
 
 ### [證據] 驗證結果
 
@@ -30,6 +32,11 @@ TXT 與 MD 的「開啟 → 編輯 → 存回原檔」在 Windows 與 Android �
 | Android MD 編輯模式 | 通過（編輯／預覽切換出現）| `docs/evidence/and-18-md-reopened.png` |
 | Android MD 預覽 | 通過（標題、清單、表格、程式碼）| `docs/evidence/and-19-md-preview.png`、`and-20-md-preview-scroll.png` |
 | Android raw HTML 轉義 | 通過（`<script>` 顯示為文字）| `docs/evidence/and-21-md-xss.png` |
+| Android PDF 開啟（3 頁 / 429 KB）| 通過，98–119 ms | `docs/evidence/and-24-pdf-open.png` |
+| Android PDF 單頁 + 縮放 + 頁碼 | 通過（80%、3/3）| `docs/evidence/and-29-pdf-single-zoom.png` |
+| Android PDF 連續捲動頁碼同步 | 通過（捲到第 2 頁顯示 2/3）| `docs/evidence/and-30-pdf-scroll.png` |
+| Android PDF 放大後水平平移 | 通過（101%，可左右拖動）| `docs/evidence/and-32-pdf-hscroll2.png` |
+| Android 系統列 inset 修正 | 通過，狀態列不再與內容重疊 | `docs/evidence/and-23-top-crop.png` |
 
 **位元組驗證**：Big5 檔插入一個 `Z` 後存檔，54 → 55 bytes，
 前 23 bytes 與後 31 bytes 與原檔完全一致，CRLF 未變（「不破壞原檔」成立）。
@@ -42,6 +49,15 @@ TXT 與 MD 的「開啟 → 編輯 → 存回原檔」在 Windows 與 Android �
 
 ### [限制] Android 端注意事項
 
+- **系統列（狀態列／導覽列）**：Tauri 2 樣板呼叫 `enableEdgeToEdge()`，
+  且 targetSdk 37 起 Android 強制邊到邊；Android WebView **不支援**
+  `env(safe-area-inset-*)`，所以 CSS padding 無效，會出現「狀態列圖示疊在
+  App 內容上」的鬼影。
+  已在 `src-tauri/gen/android/app/src/main/java/.../MainActivity.kt` 用
+  `ViewCompat.setOnApplyWindowInsetsListener` 套用 systemBars + displayCutout
+  + IME 的 padding，並用 `SystemBarStyle.dark` 固定淺色圖示。
+  ⚠️ `gen/android` 是 `tauri android init` 產生的，若重新 init 會覆蓋這個修正，
+  需重新貼回（或改用 `tauri android add` 之外的方式保存）。
 - `adb shell input` 在小米 HyperOS 上間歇性被 `INJECT_EVENTS` 拒絕，
   自動化點擊不可靠；UI 驗證可能要人工操作
 - `content://` URI 不能推導檔名，必須使用 plugin 回傳的 `name`

@@ -301,6 +301,130 @@ textarea {
   color: var(--muted);
 }
 
+/* ---------- PDF 閱讀 ---------- */
+
+.pdf-view {
+  display: none;
+  overflow: auto;
+  padding: 12px 10px 28px;
+  background: #0f1114;
+  -webkit-overflow-scrolling: touch;
+}
+
+.workspace[data-mode="pdf"] {
+  grid-template-columns: 1fr;
+}
+
+.workspace[data-mode="pdf"] textarea,
+.workspace[data-mode="pdf"] .preview {
+  display: none;
+}
+
+.workspace[data-mode="pdf"] .pdf-view {
+  display: block;
+}
+
+.pdf-page {
+  position: relative;
+  margin: 0 auto 14px;
+  background: #fff;
+  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+}
+
+.pdf-page.is-hidden {
+  display: none;
+}
+
+.pdf-page canvas {
+  display: block;
+}
+
+.pdf-page-label {
+  position: absolute;
+  right: 6px;
+  bottom: 4px;
+  font-size: 11px;
+  line-height: 1.6;
+  padding: 0 5px;
+  border-radius: 3px;
+  color: #4a5261;
+  background: rgba(255, 255, 255, 0.78);
+  pointer-events: none;
+}
+
+.pdf-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 12px;
+  background: #17191e;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--muted);
+  flex: 0 0 auto;
+}
+
+.pdf-controls[hidden] {
+  display: none;
+}
+
+.pdf-controls .seg {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  overflow: hidden;
+}
+
+.pdf-controls .seg button {
+  border: 0;
+  border-radius: 0;
+  padding: 4px 11px;
+  min-height: 32px;
+  font-size: 13px;
+  background: transparent;
+}
+
+.pdf-controls .seg button.active {
+  background: #2f3a4d;
+  color: #cfe0ff;
+}
+
+.pdf-controls button {
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 13px;
+}
+
+.pdf-controls .page-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pdf-controls input {
+  width: 46px;
+  text-align: center;
+  background: #24282f;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 6px;
+  font: inherit;
+}
+
+.pdf-controls .spacer {
+  flex: 1 1 auto;
+  min-width: 8px;
+}
+
+#pdf-zoom-label {
+  min-width: 44px;
+  text-align: center;
+}
+
 .log {
   flex: 0 0 auto;
   max-height: 26vh;
@@ -318,6 +442,15 @@ textarea {
 
 .log:empty {
   display: none;
+}
+
+body.log-hidden .log {
+  display: none;
+}
+
+body.log-hidden #btn-log {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .log .ok {

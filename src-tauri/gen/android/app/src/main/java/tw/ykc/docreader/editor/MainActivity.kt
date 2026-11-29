@@ -1,11 +1,51 @@
 package tw.ykc.docreader.editor
 
+import android.graphics.Color
 import android.os.Bundle
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 
+/**
+ * Android 進入點。
+ *
+ * 為什麼要自己處理 window insets：
+ * - Tauri 2 樣板呼叫 enableEdgeToEdge()，且 targetSdk 37 起 Android 強制邊到邊，
+ *   App 會直接畫到狀態列與導覽列底下。
+ * - Android WebView **不支援** CSS 的 env(safe-area-inset-*)，所以前端
+ *   padding 補不回來，狀態列圖示會疊在 App 內容上（俗稱鬼影）。
+ *
+ * 做法：
+ * - 系統列樣式固定為「深色背景 + 淺色圖示」，避免深底配深圖示看不清楚。
+ * - 在 content view 上套用系統列 + 螢幕切孔的 inset 當 padding，
+ *   並把鍵盤（IME）高度也算進底部 padding，鍵盤彈出時內容才不會被蓋住。
+ * - inset 區域填上 App 底色（--bg: #14161a），避免出現白邊。
+ */
 class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
-    enableEdgeToEdge()
+    val appBackground = Color.parseColor("#14161a")
+    enableEdgeToEdge(
+      statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+      navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+    )
     super.onCreate(savedInstanceState)
+
+    window.decorView.setBackgroundColor(appBackground)
+
+    val content = findViewById<android.view.View>(android.R.id.content)
+    ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
+      val bars = insets.getInsets(
+        WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+      )
+      val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+      view.setPadding(
+        bars.left,
+        bars.top,
+        bars.right,
+        maxOf(bars.bottom, ime.bottom)
+      )
+      WindowInsetsCompat.CONSUMED
+    }
   }
 }
