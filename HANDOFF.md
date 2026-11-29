@@ -43,6 +43,10 @@ TXT 與 MD 的「開啟 → 編輯 → 存回原檔」、PDF 閱讀，在 Window
 | Android PDF 螢光標註 | 通過（拖曳框選，2 個標註）| `docs/evidence/and-51-highlight2.png` |
 | Windows 桌面 sidecar 寫入/讀回 | 通過（`target=sidecar`，重啟後讀回 1 個）| `docs/evidence/sidecar-test.pdf.annot.json` |
 | Windows 命令列開檔 | 通過（`docreader-editor.exe <pdf>`）| — |
+| ODF 單元測試 | 5/5 | `cargo test --manifest-path core/crates/odf-read/Cargo.toml` |
+| Android ODT 閱讀 | 通過（標題層級、空格、實體）| `docs/evidence/and-53-odt-fixed.png` |
+| Android ODS 閱讀 | 通過（工作表分頁、數值靠右）| `docs/evidence/and-54-ods.png` |
+| Windows ODP 閱讀 | 通過（投影片卡片）| `docs/evidence/win-odp.png` |
 | Android 系統列 inset 修正 | 通過，狀態列不再與內容重疊 | `docs/evidence/and-23-top-crop.png` |
 
 **位元組驗證**：Big5 檔插入一個 `Z` 後存檔，54 → 55 bytes，

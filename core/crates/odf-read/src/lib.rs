@@ -1,0 +1,632 @@
+//! OpenDocument（LibreOffice）唯讀解析：ODT / ODS / ODP。
+//!
+//! 只讀 `content.xml`，不寫入、不改檔。三個格式共用同一個 ZIP + XML 掃描器，
+//! 依 `mimetype` 或根元素判斷類型。
+//!
+//! 支援的內容：
+//! - ODT：段落（`text:p`）與標題（`text:h`，含大綱層級）
+//! - ODS：工作表 → 列 → 儲存格（字串與數值，處理 `number-columns-repeated`）
+//! - ODP：投影片（`draw:page`）→ 頁面內所有文字段落
+//!
+//! 不處理：樣式、圖片、圖表、註解、追蹤修訂、公式。
+
+use serde::Serialize;
+use std::io::{Cursor, Read};
+use wasm_bindgen::prelude::*;
+use zip::ZipArchive;
+
+const CONTENT_XML: &str = "content.xml";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OdfKind {
+    Text,
+    Spreadsheet,
+    Presentation,
+    Unknown,
+}
+
+// ---------- XML 小工具 ----------
+
+fn find_tag_end(s: &str, start: usize) -> usize {
+    let mut quote: Option<char> = None;
+    for (offset, ch) in s[start..].char_indices() {
+        match ch {
+            '"' | '\'' => {
+                if quote == Some(ch) {
+                    quote = None;
+                } else if quote.is_none() {
+                    quote = Some(ch);
+                }
+            }
+            '>' if quote.is_none() => return start + offset + 1,
+            _ => {}
+        }
+    }
+    s.len()
+}
+
+fn tag_name(tag: &str) -> &str {
+    let body = tag.trim_start_matches('<').trim_start_matches('/');
+    let end = body
+        .find(|c: char| c.is_whitespace() || c == '>' || c == '/')
+        .unwrap_or(body.len());
+    &body[..end]
+}
+
+fn attr(tag: &str, name: &str) -> Option<String> {
+    let needle = format!("{name}=\"");
+    let idx = tag.find(&needle)? + needle.len();
+    let rest = &tag[idx..];
+    let end = rest.find('"')?;
+    Some(rest[..end].to_string())
+}
+
+fn unescape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(idx) = rest.find('&') {
+        out.push_str(&rest[..idx]);
+        let tail = &rest[idx..];
+        let (rep, consumed) = if tail.starts_with("&amp;") {
+            ("&", 5)
+        } else if tail.starts_with("&lt;") {
+            ("<", 4)
+        } else if tail.starts_with("&gt;") {
+            (">", 4)
+        } else if tail.starts_with("&quot;") {
+            ("\"", 6)
+        } else if tail.starts_with("&apos;") {
+            ("'", 6)
+        } else {
+            ("&", 1)
+        };
+        out.push_str(rep);
+        rest = &tail[consumed..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// 取出段落內容的文字：處理 `<text:s/>`、`<text:tab/>`、`<text:line-break/>`
+/// 與所有巢狀行內標籤（`text:span`、`text:a` 等）。
+fn inner_text(inner: &str) -> String {
+    let mut out = String::new();
+    let mut i = 0usize;
+    while i < inner.len() {
+        match inner[i..].find('<') {
+            None => {
+                out.push_str(&unescape(&inner[i..]));
+                break;
+            }
+            Some(rel) => {
+                let start = i + rel;
+                if start > i {
+                    out.push_str(&unescape(&inner[i..start]));
+                }
+                let tag_end = find_tag_end(inner, start);
+                let tag = &inner[start..tag_end];
+                let name = tag_name(tag);
+                let closing = tag.starts_with("</");
+                if !closing {
+                    if name == "text:s" {
+                        let n = attr(tag, "text:c")
+                            .and_then(|v| v.parse::<usize>().ok())
+                            .unwrap_or(1);
+                        for _ in 0..n.min(64) {
+                            out.push(' ');
+                        }
+                    } else if name == "text:tab" {
+                        out.push('\t');
+                    } else if name == "text:line-break" {
+                        out.push('\n');
+                    }
+                }
+                i = tag_end;
+            }
+        }
+    }
+    out
+}
+
+// ---------- ZIP ----------
+
+fn read_entry(bytes: &[u8], name: &str) -> Result<String, String> {
+    let mut archive =
+        ZipArchive::new(Cursor::new(bytes)).map_err(|e| format!("不是有效的 ZIP：{e}"))?;
+    let mut out = String::new();
+    archive
+        .by_name(name)
+        .map_err(|_| format!("找不到 {name}"))?
+        .read_to_string(&mut out)
+        .map_err(|e| format!("讀取 {name} 失敗：{e}"))?;
+    Ok(out)
+}
+
+pub fn kind(bytes: &[u8]) -> OdfKind {
+    if let Ok(mime) = read_entry(bytes, "mimetype") {
+        let m = mime.trim();
+        return match m {
+            "application/vnd.oasis.opendocument.text" => OdfKind::Text,
+            "application/vnd.oasis.opendocument.spreadsheet" => OdfKind::Spreadsheet,
+            "application/vnd.oasis.opendocument.presentation" => OdfKind::Presentation,
+            _ => kind_from_content(bytes),
+        };
+    }
+    kind_from_content(bytes)
+}
+
+fn kind_from_content(bytes: &[u8]) -> OdfKind {
+    match read_entry(bytes, CONTENT_XML) {
+        Ok(xml) => {
+            if xml.contains("<office:spreadsheet") {
+                OdfKind::Spreadsheet
+            } else if xml.contains("<office:presentation") {
+                OdfKind::Presentation
+            } else if xml.contains("<office:text") {
+                OdfKind::Text
+            } else {
+                OdfKind::Unknown
+            }
+        }
+        Err(_) => OdfKind::Unknown,
+    }
+}
+
+// ---------- ODT ----------
+
+#[derive(Debug, Clone, Serialize)]
+pub struct OdtParagraph {
+    pub index: u32,
+    pub text: String,
+    /// 大綱層級（1–6），一般段落為 0
+    pub level: u8,
+}
+
+pub fn odt_paragraphs(bytes: &[u8]) -> Result<Vec<OdtParagraph>, String> {
+    let xml = read_entry(bytes, CONTENT_XML)?;
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    while let Some(rel) = xml[i..].find('<') {
+        let start = i + rel;
+        let tag_end = find_tag_end(&xml, start);
+        let tag = &xml[start..tag_end];
+        let name = tag_name(tag);
+        if (name == "text:p" || name == "text:h") && !tag.trim_end().ends_with("/>") {
+            let close_tag = format!("</{name}>");
+            if let Some(close_rel) = xml[tag_end..].find(&close_tag) {
+                let close = tag_end + close_rel;
+                let text = inner_text(&xml[tag_end..close]);
+                let level = if name == "text:h" {
+                    attr(tag, "text:outline-level")
+                        .and_then(|v| v.parse::<u8>().ok())
+                        .unwrap_or(1)
+                        .min(6)
+                } else {
+                    0
+                };
+                out.push(OdtParagraph {
+                    index: out.len() as u32,
+                    text,
+                    level,
+                });
+                i = close + close_tag.len();
+                continue;
+            }
+        }
+        i = tag_end;
+    }
+    Ok(out)
+}
+
+// ---------- ODS ----------
+
+#[derive(Debug, Clone, Serialize)]
+pub struct OdsCell {
+    pub text: String,
+    /// "string" / "float" / "date" / "empty" …
+    pub value_type: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct OdsSheet {
+    pub name: String,
+    pub rows: Vec<Vec<OdsCell>>,
+}
+
+const MAX_REPEAT: usize = 40;
+const MAX_ROWS: usize = 400;
+
+pub fn ods_sheets(bytes: &[u8]) -> Result<Vec<OdsSheet>, String> {
+    let xml = read_entry(bytes, CONTENT_XML)?;
+    let mut sheets = Vec::new();
+    let mut i = 0usize;
+
+    while let Some(rel) = xml[i..].find('<') {
+        let start = i + rel;
+        let tag_end = find_tag_end(&xml, start);
+        let tag = &xml[start..tag_end];
+        let name = tag_name(tag);
+
+        if name == "table:table" && !tag.trim_end().ends_with("/>") {
+            let sheet_name = attr(tag, "table:name").unwrap_or_else(|| "Sheet".into());
+            if let Some(close_rel) = xml[tag_end..].find("</table:table>") {
+                let close = tag_end + close_rel;
+                let rows = parse_sheet_rows(&xml[tag_end..close]);
+                sheets.push(OdsSheet {
+                    name: sheet_name,
+                    rows,
+                });
+                i = close + "</table:table>".len();
+                continue;
+            }
+        }
+        i = tag_end;
+    }
+    Ok(sheets)
+}
+
+fn parse_sheet_rows(body: &str) -> Vec<Vec<OdsCell>> {
+    let mut rows: Vec<Vec<OdsCell>> = Vec::new();
+    let mut i = 0usize;
+    while let Some(rel) = body[i..].find('<') {
+        let start = i + rel;
+        let tag_end = find_tag_end(body, start);
+        let tag = &body[start..tag_end];
+        let name = tag_name(tag);
+
+        if name == "table:table-row" {
+            if tag.trim_end().ends_with("/>") {
+                i = tag_end;
+                continue;
+            }
+            if let Some(close_rel) = body[tag_end..].find("</table:table-row>") {
+                let close = tag_end + close_rel;
+                let cells = parse_row_cells(&body[tag_end..close]);
+                let repeat = attr(tag, "table:number-rows-repeated")
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .unwrap_or(1)
+                    .min(MAX_REPEAT);
+                let is_empty = cells.iter().all(|c| c.text.is_empty());
+                if !(is_empty && repeat > 1) {
+                    for _ in 0..repeat {
+                        if rows.len() >= MAX_ROWS {
+                            break;
+                        }
+                        rows.push(cells.clone());
+                    }
+                }
+                i = close + "</table:table-row>".len();
+                continue;
+            }
+        }
+        i = tag_end;
+    }
+    rows
+}
+
+fn parse_row_cells(row_body: &str) -> Vec<OdsCell> {
+    let mut cells = Vec::new();
+    let mut i = 0usize;
+    while let Some(rel) = row_body[i..].find('<') {
+        let start = i + rel;
+        let tag_end = find_tag_end(row_body, start);
+        let tag = &row_body[start..tag_end];
+        let name = tag_name(tag);
+        let closing = tag.starts_with("</");
+
+        if name == "table:table-cell" && !closing {
+            let repeat = attr(tag, "table:number-columns-repeated")
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(1)
+                .min(MAX_REPEAT);
+
+            let value_type = attr(tag, "office:value-type").unwrap_or_else(|| "string".into());
+            let (text, next) = if tag.trim_end().ends_with("/>") {
+                let value = attr(tag, "office:value").unwrap_or_default();
+                (
+                    if value_type == "float" || value_type == "percentage" || value_type == "currency" {
+                        value
+                    } else {
+                        String::new()
+                    },
+                    tag_end,
+                )
+            } else {
+                let close_rel = row_body[tag_end..].find("</table:table-cell>");
+                match close_rel {
+                    Some(rel_close) => {
+                        let close = tag_end + rel_close;
+                        let inner = &row_body[tag_end..close];
+                        let text = if inner.contains("<text:p") {
+                            collect_paragraph_text(inner)
+                        } else {
+                            attr(tag, "office:value").unwrap_or_default()
+                        };
+                        (text, close + "</table:table-cell>".len())
+                    }
+                    None => (String::new(), tag_end),
+                }
+            };
+
+            for _ in 0..repeat {
+                cells.push(OdsCell {
+                    text: text.clone(),
+                    value_type: value_type.clone(),
+                });
+            }
+            i = next;
+            continue;
+        }
+        i = tag_end;
+    }
+    cells
+}
+
+fn collect_paragraph_text(inner: &str) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    let mut i = 0usize;
+    while let Some(rel) = inner[i..].find('<') {
+        let start = i + rel;
+        let tag_end = find_tag_end(inner, start);
+        let tag = &inner[start..tag_end];
+        if tag_name(tag) == "text:p" && !tag.trim_end().ends_with("/>") {
+            if let Some(close_rel) = inner[tag_end..].find("</text:p>") {
+                let close = tag_end + close_rel;
+                parts.push(inner_text(&inner[tag_end..close]));
+                i = close + "</text:p>".len();
+                continue;
+            }
+        }
+        i = tag_end;
+    }
+    parts.join("\n")
+}
+
+// ---------- ODP ----------
+
+#[derive(Debug, Clone, Serialize)]
+pub struct OdpSlide {
+    pub index: u32,
+    pub name: String,
+    pub texts: Vec<String>,
+}
+
+pub fn odp_slides(bytes: &[u8]) -> Result<Vec<OdpSlide>, String> {
+    let xml = read_entry(bytes, CONTENT_XML)?;
+    let mut slides = Vec::new();
+    let mut i = 0usize;
+
+    while let Some(rel) = xml[i..].find('<') {
+        let start = i + rel;
+        let tag_end = find_tag_end(&xml, start);
+        let tag = &xml[start..tag_end];
+        if tag_name(tag) == "draw:page" && !tag.trim_end().ends_with("/>") {
+            let name = attr(tag, "draw:name")
+                .unwrap_or_else(|| format!("投影片 {}", slides.len() + 1));
+            if let Some(close_rel) = xml[tag_end..].find("</draw:page>") {
+                let close = tag_end + close_rel;
+                let texts = collect_all_paragraphs(&xml[tag_end..close]);
+                slides.push(OdpSlide {
+                    index: slides.len() as u32,
+                    name,
+                    texts,
+                });
+                i = close + "</draw:page>".len();
+                continue;
+            }
+        }
+        i = tag_end;
+    }
+    Ok(slides)
+}
+
+fn collect_all_paragraphs(inner: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    while let Some(rel) = inner[i..].find('<') {
+        let start = i + rel;
+        let tag_end = find_tag_end(inner, start);
+        let tag = &inner[start..tag_end];
+        let name = tag_name(tag);
+        if (name == "text:p" || name == "text:h") && !tag.trim_end().ends_with("/>") {
+            let close_tag = format!("</{name}>");
+            if let Some(close_rel) = inner[tag_end..].find(&close_tag) {
+                let close = tag_end + close_rel;
+                let text = inner_text(&inner[tag_end..close]);
+                if !text.trim().is_empty() {
+                    out.push(text);
+                }
+                i = close + close_tag.len();
+                continue;
+            }
+        }
+        i = tag_end;
+    }
+    out
+}
+
+// ---------- WASM ----------
+
+#[wasm_bindgen]
+pub fn odf_kind(bytes: &[u8]) -> String {
+    match kind(bytes) {
+        OdfKind::Text => "text",
+        OdfKind::Spreadsheet => "spreadsheet",
+        OdfKind::Presentation => "presentation",
+        OdfKind::Unknown => "unknown",
+    }
+    .to_string()
+}
+
+#[wasm_bindgen]
+pub fn odt_paragraphs_js(bytes: &[u8]) -> Result<JsValue, JsValue> {
+    let list = odt_paragraphs(bytes).map_err(|e| JsValue::from_str(&e))?;
+    serde_wasm_bindgen::to_value(&list).map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+#[wasm_bindgen]
+pub fn ods_sheets_js(bytes: &[u8]) -> Result<JsValue, JsValue> {
+    let list = ods_sheets(bytes).map_err(|e| JsValue::from_str(&e))?;
+    serde_wasm_bindgen::to_value(&list).map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+#[wasm_bindgen]
+pub fn odp_slides_js(bytes: &[u8]) -> Result<JsValue, JsValue> {
+    let list = odp_slides(bytes).map_err(|e| JsValue::from_str(&e))?;
+    serde_wasm_bindgen::to_value(&list).map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+#[wasm_bindgen]
+pub fn version() -> String {
+    env!("CARGO_PKG_VERSION").to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    use zip::write::SimpleFileOptions;
+    use zip::{CompressionMethod, ZipWriter};
+
+    /// 建一個最小可用的 ODF 檔（mimetype 需為第一個且不壓縮）
+    fn build_odf(mimetype: &str, content: &str) -> Vec<u8> {
+        let mut buf = Cursor::new(Vec::new());
+        {
+            let mut zip = ZipWriter::new(&mut buf);
+            zip.start_file(
+                "mimetype",
+                SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
+            )
+            .unwrap();
+            zip.write_all(mimetype.as_bytes()).unwrap();
+            zip.start_file(
+                "content.xml",
+                SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
+            )
+            .unwrap();
+            zip.write_all(content.as_bytes()).unwrap();
+            zip.finish().unwrap();
+        }
+        buf.into_inner()
+    }
+
+    const ODT: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+ xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.3">
+ <office:body><office:text>
+  <text:h text:outline-level="1">DocReader ODT 測試</text:h>
+  <text:p>第一段：這是 ODT 的內容。</text:p>
+  <text:p>第二段含 <text:span>粗體</text:span> 與 &amp; &lt; &gt; 符號。</text:p>
+  <text:list>
+   <text:list-item><text:p>清單一</text:p></text:list-item>
+   <text:list-item><text:p>清單二</text:p></text:list-item>
+  </text:list>
+ </office:text></office:body>
+</office:document-content>"#;
+
+    const ODS: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+ xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"
+ xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.3">
+ <office:body><office:spreadsheet>
+  <table:table table:name="工作表1">
+   <table:table-row>
+    <table:table-cell office:value-type="string"><text:p>格式</text:p></table:table-cell>
+    <table:table-cell office:value-type="string"><text:p>引擎</text:p></table:table-cell>
+   </table:table-row>
+   <table:table-row>
+    <table:table-cell office:value-type="string"><text:p>ODT</text:p></table:table-cell>
+    <table:table-cell office:value-type="float" office:value="42"/>
+   </table:table-row>
+  </table:table>
+ </office:spreadsheet></office:body>
+</office:document-content>"#;
+
+    const ODP: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+ xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"
+ xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.3">
+ <office:body><office:presentation>
+  <draw:page draw:name="投影片 1">
+   <draw:frame><draw:text-box>
+    <text:p>封面：DocReader ODP</text:p>
+    <text:p>副標題</text:p>
+   </draw:text-box></draw:frame>
+  </draw:page>
+  <draw:page draw:name="投影片 2">
+   <draw:frame><draw:text-box><text:p>第二頁內容</text:p></draw:text-box></draw:frame>
+  </draw:page>
+ </office:presentation></office:body>
+</office:document-content>"#;
+
+    #[test]
+    fn detects_kind_from_mimetype() {
+        assert_eq!(
+            kind(&build_odf("application/vnd.oasis.opendocument.text", ODT)),
+            OdfKind::Text
+        );
+        assert_eq!(
+            kind(&build_odf(
+                "application/vnd.oasis.opendocument.spreadsheet",
+                ODS
+            )),
+            OdfKind::Spreadsheet
+        );
+        assert_eq!(
+            kind(&build_odf(
+                "application/vnd.oasis.opendocument.presentation",
+                ODP
+            )),
+            OdfKind::Presentation
+        );
+    }
+
+    #[test]
+    fn reads_odt_paragraphs() {
+        let paras = odt_paragraphs(&build_odf("application/vnd.oasis.opendocument.text", ODT))
+            .unwrap();
+        assert_eq!(paras.len(), 5, "應有 5 段：{:?}", paras);
+        assert_eq!(paras[0].text, "DocReader ODT 測試");
+        assert_eq!(paras[0].level, 1);
+        assert_eq!(paras[1].text, "第一段：這是 ODT 的內容。");
+        assert!(paras[2].text.contains("粗體"));
+        assert!(paras[2].text.contains("& < >"));
+        assert_eq!(paras[3].text, "清單一");
+    }
+
+    #[test]
+    fn reads_ods_sheets() {
+        let sheets = ods_sheets(&build_odf(
+            "application/vnd.oasis.opendocument.spreadsheet",
+            ODS,
+        ))
+        .unwrap();
+        assert_eq!(sheets.len(), 1);
+        assert_eq!(sheets[0].name, "工作表1");
+        assert_eq!(sheets[0].rows.len(), 2);
+        assert_eq!(sheets[0].rows[0][0].text, "格式");
+        assert_eq!(sheets[0].rows[1][0].text, "ODT");
+        assert_eq!(sheets[0].rows[1][1].text, "42");
+        assert_eq!(sheets[0].rows[1][1].value_type, "float");
+    }
+
+    #[test]
+    fn reads_odp_slides() {
+        let slides = odp_slides(&build_odf(
+            "application/vnd.oasis.opendocument.presentation",
+            ODP,
+        ))
+        .unwrap();
+        assert_eq!(slides.len(), 2);
+        assert_eq!(slides[0].name, "投影片 1");
+        assert_eq!(slides[0].texts.len(), 2);
+        assert_eq!(slides[0].texts[0], "封面：DocReader ODP");
+        assert_eq!(slides[1].texts[0], "第二頁內容");
+    }
+
+    #[test]
+    fn rejects_non_zip() {
+        assert!(odt_paragraphs(b"not a zip").is_err());
+    }
+}

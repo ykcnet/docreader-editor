@@ -312,6 +312,134 @@ textarea {
   color: #cfe0ff;
 }
 
+/* ---------- ODF（LibreOffice）唯讀 ---------- */
+
+.odf-view {
+  display: none;
+  overflow-y: auto;
+  padding: 10px 12px 32px;
+}
+
+.workspace[data-mode="odf"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.workspace[data-mode="odf"] > textarea,
+.workspace[data-mode="odf"] > .preview,
+.workspace[data-mode="odf"] > .pdf-view,
+.workspace[data-mode="odf"] > .docx-view {
+  display: none;
+}
+
+.workspace[data-mode="odf"] .odf-view {
+  display: block;
+}
+
+.odf-para {
+  font-size: 15px;
+  line-height: 1.7;
+  margin: 0 0 8px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  padding: 4px 6px;
+  border-radius: 6px;
+}
+
+.odf-para:hover {
+  background: #1b1f26;
+}
+
+.odf-para.odf-h1 {
+  font-size: 22px;
+  font-weight: 600;
+  margin-top: 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.odf-para.odf-h2 {
+  font-size: 18px;
+  font-weight: 600;
+  margin-top: 12px;
+}
+
+.odf-para.odf-h3,
+.odf-para.odf-h4 {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.odf-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.odf-tab {
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: #1b1f26;
+  color: var(--muted);
+  font-size: 13px;
+  cursor: pointer;
+  min-height: 32px;
+}
+
+.odf-tab.active {
+  border-color: var(--accent);
+  color: #cfe0ff;
+}
+
+.odf-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 14px;
+}
+
+.odf-table td,
+.odf-table th {
+  border: 1px solid var(--border);
+  padding: 6px 10px;
+  text-align: left;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.odf-table tr:first-child td {
+  background: #232830;
+  font-weight: 600;
+}
+
+.odf-table td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.odf-slide {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 10px;
+  background: #191c22;
+}
+
+.odf-slide-title {
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+
+.odf-slide p {
+  margin: 0 0 6px;
+  line-height: 1.6;
+}
+
+.odf-slide p:first-of-type {
+  font-size: 16px;
+  font-weight: 600;
+}
+
 /* ---------- DOCX 段落編輯 ---------- */
 
 .docx-view {

@@ -33,6 +33,16 @@
 | XLSX | 表格顯示、切換工作表 | 改儲存格值、增刪列；公式只顯示快取結果 | `calamine` + `umya-spreadsheet`（Rust）|
 | PPTX | 大綱 + 內嵌圖片 + 備忘稿 | 替換既有文字框內容、調整頁面順序 | `quick-xml` + `zip`（不自製版面渲染器）|
 
+### LibreOffice / OpenDocument（唯讀）
+
+| 格式 | 閱讀 | 編輯 | 引擎 |
+|---|---|---|---|
+| ODT / OTT | 段落與標題（含大綱層級）| 尚未支援 | **Rust `odf-read` → WASM** |
+| ODS / OTS | 工作表分頁 + 表格（字串／數值）| 尚未支援 | 同上 |
+| ODP / OTP | 投影片文字 | 尚未支援 | 同上 |
+
+Flat XML（`.fodt/.fods/.fodp`）非 ZIP，尚未支援。
+
 ### 引擎分派原則
 
 - **Rust（WASM）**：純資料轉換、需要效能或記憶體控制的工作（編碼、ZIP/XML、
@@ -113,6 +123,7 @@ DocReader-Editor/
 | 2 | MD 預覽與編輯 | ✅ 完成 |
 | 3 | PDF 閱讀 + sidecar 標註 | 閱讀 ✅／螢光＋備註 ✅（桌面 sidecar 待驗）|
 | 4 | DOCX 閱讀 + 文字節點就地編輯 | ✅ 完成（段落層級）|
+| 4b | LibreOffice 格式閱讀（ODT / ODS / ODP）| ✅ 完成（唯讀）|
 | 5 | XLSX 閱讀 + 儲存格編輯 | 未開始 |
 | 6 | PPTX 大綱閱讀 + 文字替換 + 頁序 | 未開始 |
 | 7 | 打包、檔案關聯、簽章、更新機制 | 未開始 |

@@ -19,6 +19,13 @@ import initDocx, {
   replace_paragraph_text,
   version as docxVersion,
 } from "../pkg/docx-text/docx-text";
+import initOdf, {
+  odf_kind,
+  odt_paragraphs_js,
+  ods_sheets_js,
+  odp_slides_js,
+  version as odfVersion,
+} from "../pkg/odf-read/odf-read";
 import { confirmOpen, createGateway, displayName } from "./io/gateway";
 import {
   contextFor,
@@ -33,7 +40,7 @@ import {
 } from "./annotations/annotations";
 import type { PdfMode, PdfViewer } from "./viewers/pdf";
 
-type DocKind = "txt" | "md" | "pdf" | "docx";
+type DocKind = "txt" | "md" | "pdf" | "docx" | "odf";
 type ViewMode = "edit" | "preview";
 
 interface DocxParagraph {
@@ -76,6 +83,7 @@ const workspace = $<HTMLElement>("workspace");
 const viewToggle = $<HTMLElement>("view-toggle");
 const pdfView = $<HTMLElement>("pdf-view");
 const docxView = $<HTMLElement>("docx-view");
+const odfView = $<HTMLElement>("odf-view");
 const pdfControls = $<HTMLElement>("pdf-controls");
 const pdfPageInput = $<HTMLInputElement>("pdf-page-input");
 const pdfPageTotal = $<HTMLElement>("pdf-page-total");
@@ -121,6 +129,7 @@ function fmtSize(n: number): string {
 function detectKind(name: string): DocKind {
   if (/\.pdf$/i.test(name)) return "pdf";
   if (/\.docx$/i.test(name)) return "docx";
+  if (/\.(odt|ott|ods|ots|odp|otp)$/i.test(name)) return "odf";
   if (/\.(md|markdown|mdown|mkd)$/i.test(name)) return "md";
   return "txt";
 }
@@ -131,9 +140,11 @@ function refreshInfo(): void {
       ? "PDF"
       : state.kind === "docx"
         ? "Word 文件"
-        : state.kind === "md"
-          ? "Markdown"
-          : "純文字";
+        : state.kind === "odf"
+          ? "LibreOffice"
+          : state.kind === "md"
+            ? "Markdown"
+            : "純文字";
   const plain = state.kind === "txt" || state.kind === "md";
   $("info-name").textContent = state.name || "尚未開啟檔案";
   $("info-kind").textContent = state.name ? label : "";
@@ -150,7 +161,7 @@ function refreshInfo(): void {
     ? `${fmtSize(state.size)}${extra}${state.dirty ? " → 已修改" : ""}`
     : "";
   $("info-dirty").textContent = state.dirty ? "●" : "";
-  btnSave.disabled = !state.name || state.kind === "pdf";
+  btnSave.disabled = !state.name || state.kind === "pdf" || state.kind === "odf";
   btnSaveAs.disabled = !state.name;
   document.title = `${state.dirty ? "*" : ""}${state.name || "DocReader Editor"}`;
 }
@@ -177,6 +188,9 @@ function setKind(kind: DocKind): void {
   if (kind !== "docx") {
     docxBytes = null;
     docxParagraphs = [];
+  }
+  if (kind !== "odf") {
+    odfView.replaceChildren();
   }
 }
 
@@ -590,6 +604,149 @@ function setNoteMode(on: boolean): void {
   $("btn-annot-note").classList.toggle("active", on);
 }
 
+// ---------- ODF（LibreOffice，唯讀） ----------
+
+interface OdtPara {
+  index: number;
+  text: string;
+  level: number;
+}
+
+interface OdsCell {
+  text: string;
+  value_type: string;
+}
+
+interface OdsSheet {
+  name: string;
+  rows: OdsCell[][];
+}
+
+interface OdpSlide {
+  index: number;
+  name: string;
+  texts: string[];
+}
+
+async function openOdf(file: {
+  path: string;
+  name: string;
+  bytes: Uint8Array;
+}): Promise<void> {
+  try {
+    const kindName = odf_kind(file.bytes);
+    state.path = file.path || null;
+    state.name = file.name;
+    state.size = file.bytes.length;
+    state.dirty = false;
+    setKind("odf");
+    renderOdf(kindName, file.bytes);
+    refreshInfo();
+    log(
+      `開啟 ${file.name} — ${fmtSize(file.bytes.length)}（${kindName === "text" ? "ODT" : kindName === "spreadsheet" ? "ODS" : kindName === "presentation" ? "ODP" : "未知"}，唯讀）`,
+      "ok",
+    );
+  } catch (e) {
+    log(`ODF 開啟失敗：${String(e)}`, "err");
+  }
+}
+
+function renderOdf(kindName: string, bytes: Uint8Array): void {
+  if (kindName === "text") {
+    const paras = odt_paragraphs_js(bytes) as OdtPara[];
+    const frag = document.createDocumentFragment();
+    for (const p of paras) {
+      const el = document.createElement("div");
+      el.className = "odf-para" + (p.level ? ` odf-h${Math.min(p.level, 4)}` : "");
+      el.textContent = p.text || " ";
+      frag.appendChild(el);
+    }
+    odfView.replaceChildren(frag);
+    return;
+  }
+
+  if (kindName === "spreadsheet") {
+    const sheets = ods_sheets_js(bytes) as OdsSheet[];
+    if (!sheets.length) {
+      odfView.textContent = "（沒有工作表）";
+      return;
+    }
+    const frag = document.createDocumentFragment();
+
+    if (sheets.length > 1) {
+      const tabs = document.createElement("div");
+      tabs.className = "odf-tabs";
+      sheets.forEach((s, i) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "odf-tab" + (i === 0 ? " active" : "");
+        b.dataset.sheet = String(i);
+        b.textContent = s.name;
+        tabs.appendChild(b);
+      });
+      frag.appendChild(tabs);
+    }
+
+    const holder = document.createElement("div");
+    holder.id = "odf-sheet-holder";
+    const renderSheet = (idx: number) => {
+      const sheet = sheets[idx];
+      const table = document.createElement("table");
+      table.className = "odf-table";
+      for (const row of sheet.rows) {
+        const tr = document.createElement("tr");
+        for (const cell of row) {
+          const td = document.createElement("td");
+          if (cell.value_type === "float" || cell.value_type === "percentage" || cell.value_type === "currency") {
+            td.className = "num";
+          }
+          td.textContent = cell.text;
+          tr.appendChild(td);
+        }
+        table.appendChild(tr);
+      }
+      holder.replaceChildren(table);
+    };
+    renderSheet(0);
+    frag.appendChild(holder);
+    odfView.replaceChildren(frag);
+
+    frag.querySelector(".odf-tabs")?.addEventListener("click", (e) => {
+      const btn = (e.target as HTMLElement).closest(".odf-tab") as HTMLElement | null;
+      if (!btn) return;
+      const idx = Number(btn.dataset.sheet);
+      for (const b of odfView.querySelectorAll(".odf-tab")) {
+        b.classList.toggle("active", b === btn);
+      }
+      renderSheet(idx);
+    });
+    return;
+  }
+
+  if (kindName === "presentation") {
+    const slides = odp_slides_js(bytes) as OdpSlide[];
+    const frag = document.createDocumentFragment();
+    for (const s of slides) {
+      const card = document.createElement("div");
+      card.className = "odf-slide";
+      const title = document.createElement("div");
+      title.className = "odf-slide-title";
+      title.textContent = `${s.index + 1}. ${s.name}`;
+      card.appendChild(title);
+      for (const text of s.texts) {
+        const p = document.createElement("p");
+        p.textContent = text;
+        card.appendChild(p);
+      }
+      frag.appendChild(card);
+    }
+    odfView.replaceChildren(frag);
+    return;
+  }
+
+  odfView.textContent = "（不支援的 OpenDocument 類型）";
+}
+
 function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {  if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
   return true;
@@ -620,6 +777,10 @@ async function handleOpenedFile(file: {
     await openDocx(file);
     return;
   }
+  if (kind === "odf") {
+    await openOdf(file);
+    return;
+  }
 
   const result = detect_and_decode(file.bytes);
   editor.value = result.text;
@@ -641,7 +802,7 @@ async function handleOpenedFile(file: {
 }
 
 async function saveFile(forceAs: boolean): Promise<void> {
-  if (!state.name || state.kind === "pdf") return;
+  if (!state.name || state.kind === "pdf" || state.kind === "odf") return;
   if (state.kind === "docx") {
     await saveDocx(forceAs);
     return;
@@ -1115,8 +1276,9 @@ async function boot(): Promise<void> {
     await initTextcodec();
     await initMdrender();
     await initDocx();
+    await initOdf();
     log(
-      `WASM 核心載入完成（textcodec v${textcodecVersion()}、mdrender v${mdrenderVersion()}、docx v${docxVersion()}）`,
+      `WASM 核心載入完成（textcodec v${textcodecVersion()}、mdrender v${mdrenderVersion()}、docx v${docxVersion()}、odf v${odfVersion()}）`,
       "ok",
     );
   } catch (e) {
