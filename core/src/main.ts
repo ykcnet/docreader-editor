@@ -1813,14 +1813,46 @@ pdfView.addEventListener("pointerup", () => {
   if (!pageEl) return;
   if (rect.w < 0.01 || rect.h < 0.005) return; // 太小視為誤觸
 
-  // 以拖曳矩形建立標註（逐行與文字錨定待修，見 ADR-0005）
+  // 診斷：比較「拖曳的絕對位置」與「最近的 span」差多少
+  const spansInBand = (() => {
+    const pb = pageEl.getBoundingClientRect();
+    const abs = {
+      left: Math.min(pb.left + rect.x * pb.width, pb.left + (rect.x + rect.w) * pb.width),
+      top: Math.min(pb.top + rect.y * pb.height, pb.top + (rect.y + rect.h) * pb.height),
+      right: Math.max(pb.left + rect.x * pb.width, pb.left + (rect.x + rect.w) * pb.width),
+      bottom: Math.max(pb.top + rect.y * pb.height, pb.top + (rect.y + rect.h) * pb.height),
+    };
+    const bandH = abs.bottom - abs.top;
+    const rects: Rect[] = [];
+    const parts: string[] = [];
+    for (const span of pageEl.querySelectorAll(".textLayer span")) {
+      const r = span.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2) continue;
+      const hOverlap = Math.min(r.bottom, abs.bottom) - Math.max(r.top, abs.top);
+      const wOverlap = Math.min(r.right, abs.right) - Math.max(r.left, abs.left);
+      if (hOverlap <= 0 || wOverlap <= 0) continue;
+      // 細長的拖曳帶用「各自重疊比例」判斷；用面積會低估
+      const vRatio = hOverlap / Math.max(1, Math.min(r.height, bandH));
+      const wRatio = wOverlap / r.width;
+      if (vRatio < 0.5 || wRatio < 0.2) continue;
+      rects.push({
+        x: (r.left - pb.left) / pb.width,
+        y: (r.top - pb.top) / pb.height,
+        w: r.width / pb.width,
+        h: r.height / pb.height,
+      });
+      parts.push(span.textContent ?? "");
+    }
+    return { rects, text: parts.join("").trim() };
+  })();
+
   const h: HighlightAnnot = {
     id: createId(),
     type: "highlight",
     page,
     color: annotColor,
-    rects: [rect],
-    text: "",
+    rects: spansInBand.rects.length ? spansInBand.rects : [rect],
+    text: spansInBand.text,
     createdAt: Date.now(),
   };
   annotations.push(h);
@@ -1828,7 +1860,10 @@ pdfView.addEventListener("pointerup", () => {
   updateAnnotCount();
   renderAnnotList();
   void persistAnnotations();
-  log(`新增螢光標註（第 ${page} 頁，${annotColor}）`, "ok");
+  log(
+    `新增螢光標註（第 ${page} 頁，${annotColor}，${h.rects.length} 段，${h.text.length} 字）`,
+    "ok",
+  );
 });
 
 pdfView.addEventListener("click", (e) => {

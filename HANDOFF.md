@@ -87,14 +87,12 @@
 
 ## [待決] 下一步
 
-1. **PDF 標註的文字錨定**：高亮位置與顏色都正常，但抓不到文字
-   （Android WebView 下 span 交集與 `caretRangeFromPoint` 都失敗；
-   診斷數據見 ADR-0005）。列表目前顯示頁碼。
-   下一條可試的路：`document.elementFromPoint` 逐點取 span，
-   或先確認 pointer client 座標與 layout 座標是否同一座標系。
-2. **安裝檔實機驗證**：NSIS 安裝後雙擊 .docx/.pdf 是否正確帶入（需人工同意安裝）
-3. Tauri updater（需 HTTPS 端點與金鑰）
-4. ODS 重複列/欄的編輯、PDF 標註匯入
+1. **安裝檔實機驗證**：NSIS 安裝後雙擊 .docx/.pdf 是否正確帶入（需人工同意安裝）
+2. Tauri updater（需 HTTPS 端點與金鑰）
+3. ODS 重複列/欄的編輯、PDF 標註匯入
+4. PDF 標註：多選顏色批次套用、標註編輯（改文字）
+
+（PDF 文字錨定已於 2026-11-30 修好，見 ADR-0005「文字錨定修好了」）
 
 ## 環境需求
 
