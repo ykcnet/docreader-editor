@@ -18,8 +18,13 @@ public class Win32 {
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr ctx);
 }
 "@
+
+# 讓本腳本本身 DPI-aware，否則 GetWindowRect 會回傳虛擬化座標，
+# 截圖只會截到視窗的左上角一塊（實際視窗是回報值的兩倍大）。
+[Win32]::SetProcessDpiAwarenessContext([IntPtr](-4)) | Out-Null
 
 $args = @()
 if ($File) { $args += "`"$File`"" }

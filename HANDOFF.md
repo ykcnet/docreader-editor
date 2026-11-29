@@ -54,13 +54,22 @@ TXT 與 MD 的「開啟 → 編輯 → 存回原檔」、PDF 閱讀，在 Window
 - Android APK（aarch64, signed）：13.2 MB
 - WASM：232 KB
 
-### [限制] Windows 高 DPI 裁切（未解）
+### [已解] Windows 高 DPI 裁切
 
-WebView2 回報 `dpr=2.56`，但視窗實際只有約 1.29 倍像素，
-導致右側控制項（縮放、螢光、備註）被裁到畫面外，滑鼠點不到。
-DOM 量測正常（`vw=860`、`ctl=860`，與 Edge 在同樣寬度下結果一致），
-已排除 CSS 問題（`minmax(0,1fr)` 修正後仍相同）。
-需要另外處理視窗建立時的 DPI 換算，或在 WebView 設定縮放。
+**根因**：exe 沒有嵌入 manifest，程序是 DPI-unaware（`processDpiAwareness=0`）。
+Windows 於是對視窗做 DPI 虛擬化（實際 2226×1591，回報 1113×796），
+但 WebView2 仍用真實 DPI 繪製 → 右側控制項看似被裁掉。
+
+**修法**：`src-tauri/build.rs` 以 `tauri_build::WindowsAttributes::app_manifest`
+嵌入含 `PerMonitorV2` / `longPathAware` / `activeCodePage=UTF-8` 的 manifest；
+`main.rs` 另外在建立視窗前呼叫 `SetProcessDpiAwarenessContext` 當備援。
+
+**驗證**：`processDpiAwareness=2 (PER_MONITOR_AWARE)`、`windowDpi=192`，
+全視窗截圖（2226×1591）可見所有控制項（縮放、螢光、備註）。
+
+**教訓**：Windows 的截圖/滑鼠工具若本身 DPI-unaware，`GetWindowRect` 會回傳
+虛擬化座標，只截到左上角一塊。要用 **UIA 的 `BoundingRectangle`**（實體像素）。
+工具已改成 `tools/win-capture-uia.ps1`。
 
 ### [限制] Android 端注意事項
 - **系統列（狀態列／導覽列）**：Tauri 2 樣板呼叫 `enableEdgeToEdge()`，
