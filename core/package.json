@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "node scripts/build-wasm.mjs && vite build",
     "preview": "vite preview",
     "wasm": "node scripts/build-wasm.mjs"
   },

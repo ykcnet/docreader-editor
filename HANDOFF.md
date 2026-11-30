@@ -91,10 +91,11 @@
 - PDF：搜尋不支援跨 text span 的長字串高亮
 
 ### 建置
-- **`pnpm wasm` 不會自動執行**：`beforeBuildCommand` 只跑 `vite build`。
-  改了 `core/crates/*` 卻沒先 `pnpm wasm`，APK 會帶著舊的 WASM
-  （實際踩過：ODS 修正明明寫了，實機卻還是舊訊息）。
-  每次動到 Rust 就要先 `pnpm --dir core wasm`。
+- **`pnpm wasm` 已併進建置流程**（2026-11-30）：`core/package.json` 的
+  `build` 改成 `node scripts/build-wasm.mjs && vite build`，
+  Tauri 的 `beforeBuildCommand` 不用改，任何走 `pnpm build` 的路徑都會先編 WASM。
+  - 增量約 6 秒（六個 crate 都命中 cargo 快取）；首次或改了 crate 才會久
+  - 之前踩過：改了 `core/crates/*` 沒重編 WASM，APK 帶著舊訊息（已由本修正根治）
 - **新主機沒有「開發人員模式」時，`pnpm tauri android build` 會失敗**：
   Tauri 要在 `gen/android/app/src/main/jniLibs/arm64-v8a/` 建符號連結，
   會出現 `You need SeCreateSymbolicLinkPrivilege` / `Creation symbolic link is not allowed`。
@@ -121,9 +122,7 @@
    - 需要你提供網址；`latest.json` 範例見 `docs/adr-0008-packaging.md`
 2. **正式簽章金鑰**：目前用 `tools/dev-keystore.jks`（密碼 `docreader`），
    上架前要換成正式金鑰並備份到 `M:\dev\shared\secrets`
-3. **建置流程**：把 `pnpm --dir core wasm` 併進 `src-tauri/tauri.conf.json` 的
-   `beforeBuildCommand`（目前只有 `pnpm --dir core build`），避免帶舊 WASM 出門
-4. **（可選）批次改色**：列表加勾選，一次套用顏色；目前是單筆改色
+3. **（可選）批次改色**：列表加勾選，一次套用顏色；目前是單筆改色
 
 （PDF 文字錨定已於 2026-11-30 修好；安裝檔已驗證；updater plugin 已接好；
 ODS 重複列/欄已可編輯；PDF 標註匯入已實作並實機驗證）
