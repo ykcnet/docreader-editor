@@ -2012,6 +2012,33 @@ $("btn-log").addEventListener("click", () => {
   document.body.classList.toggle("log-hidden");
 });
 
+// ---------- 更新檢查 ----------
+
+$("btn-update").addEventListener("click", async () => {
+  if (!("__TAURI_INTERNALS__" in window)) {
+    log("瀏覽器模式不支援更新檢查", "err");
+    return;
+  }
+  try {
+    const { check } = await import("@tauri-apps/plugin-updater");
+    log("檢查更新中…");
+    const update = await check();
+    if (!update) {
+      log("目前是最新版本", "ok");
+      return;
+    }
+    log(`發現新版本 ${update.version}：${update.body ?? ""}`, "ok");
+    const ok = await confirmOpen(
+      `發現新版本 ${update.version}，要下載並安裝嗎？`,
+    );
+    if (!ok) return;
+    await update.downloadAndInstall();
+    log("更新已下載並安裝，請重新啟動", "ok");
+  } catch (e) {
+    log(`更新檢查失敗：${String(e)}`, "err");
+  }
+});
+
 window.addEventListener("beforeunload", (e) => {
   if (state.dirty) e.preventDefault();
 });

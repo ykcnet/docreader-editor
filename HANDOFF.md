@@ -87,12 +87,13 @@
 
 ## [待決] 下一步
 
-1. **Tauri updater**：需 HTTPS 端點提供 `latest.json` 與簽章金鑰
+1. **更新伺服器**：把 `plugins.updater.endpoints` 換成真實 HTTPS 位址，
+   發布時開啟 `createUpdaterArtifacts` 並簽章（金鑰在 `M:\dev\shared\secrets`）
 2. ODS 重複列/欄的編輯、PDF 標註匯入
 3. PDF 標註：批次改色、編輯標註文字
 4. 正式簽章金鑰（目前用 `tools/dev-keystore.jks` 測試）
 
-（PDF 文字錨定已於 2026-11-30 修好；安裝檔已於同日實機驗證，見 ADR-0008）
+（PDF 文字錨定已於 2026-11-30 修好；安裝檔已驗證；updater plugin 已接好）
 
 ## 環境需求
 

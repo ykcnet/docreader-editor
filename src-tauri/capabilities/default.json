@@ -13,6 +13,7 @@
     "fs:allow-read-file",
     "fs:allow-write-file",
     "saf-document:default",
+    "updater:default",
     {
       "identifier": "fs:allow-read-file",
       "allow": [{ "path": "**" }]

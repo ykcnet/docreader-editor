@@ -65,14 +65,47 @@ command 讀取命令列參數並自動開啟（已實作、已驗證）。
 
 產物統一到 `M:\dev\releases\DocReader-Editor\<版本>\`。
 
-## 五、Tauri updater（未實作）
+## 五、Tauri updater
 
-需要一個 HTTPS 端點提供 `latest.json` 與簽章金鑰。目前沒有伺服器，
-先不啟用；若日後要加，步驟是：
+**已接好 plugin 與 UI，尚未有更新伺服器**（`plugins.updater.endpoints` 目前是
+`https://example.invalid/...` 佔位）。
 
-1. `tauri signer generate` 產生更新金鑰（存放於 `M:\dev\shared\secrets`）
-2. `plugins.updater.endpoints` 指向靜態 JSON
-3. CI 或本機腳本上傳新版本與 `latest.json`
+已完成：
+
+| 項目 | 內容 |
+|---|---|
+| 金鑰 | `M:\dev\shared\secrets\docreader-updater.key`（私鑰，**不進 Git**）與 `.pub` |
+| pubkey | 已寫入 `tauri.conf.json` 的 `plugins.updater.pubkey` |
+| 前端 | 工具列「檢查更新」按鈕：`check()` → 有新版跳確認 → `downloadAndInstall()` |
+| 權限 | `updater:default` |
+| 實測 | 無伺服器時顯示「更新檢查失敗：error sending request…」，不崩潰 |
+
+發布更新時要做的事：
+
+1. 把 `plugins.updater.endpoints` 改成真實的 HTTPS 位址
+2. 打包時加 `bundle.createUpdaterArtifacts: true`，並設定環境變數
+   `TAURI_SIGNING_PRIVATE_KEY=<私鑰路徑>`（本金鑰無密碼）
+3. 產出物旁會多一個 `.sig`，內容填進 `latest.json`：
+
+```json
+{
+  "version": "0.1.1",
+  "notes": "修正 PDF 高亮文字錨定",
+  "pub_date": "2026-11-30T00:00:00Z",
+  "platforms": {
+    "windows-x86_64": {
+      "signature": "<.sig 檔內容>",
+      "url": "https://你的伺服器/DocReader_0.1.1_x64-setup.exe"
+    }
+  }
+}
+```
+
+4. 把 `latest.json` 與安裝檔上傳到該位址
+
+> 注意：`createUpdaterArtifacts: true` 後，**每次建置都需要簽章金鑰**，
+> 所以目前保持關閉，只在正式發布時開啟。
+> 若私鑰遺失，已安裝的版本將無法再接受更新。
 
 ## 已知限制
 
