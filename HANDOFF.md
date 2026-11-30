@@ -64,6 +64,7 @@
 | Android PPTX 頁序 | PowerPoint 讀回順序已對調 | `pptx-reorder-dump.txt` |
 | Android 標註顏色／列表 | 綠色標註建立、列表可跳頁 | `and-88-annot-green-list.png` |
 | Android 標註匯入 | 新增 2、重複匯入不重複、重啟後仍在 | `and-129-import-result.png` |
+| Android 標註改色／改文字 | 綠→粉紅、錨定文字改為 EDITED_ANCHOR、重啟保留 | `and-137-color-changed.png`、`and-140-saved-text.png` |
 | Windows NSIS 安裝檔 | 3.94 MB，腳本含 APP_ASSOCIATE | `docs/adr-0008-packaging.md` |
 | Windows 高 DPI | `PerMonitorV2`，控制項完整可見 | `docs/evidence/win-odp.png` |
 
@@ -94,27 +95,35 @@
   改了 `core/crates/*` 卻沒先 `pnpm wasm`，APK 會帶著舊的 WASM
   （實際踩過：ODS 修正明明寫了，實機卻還是舊訊息）。
   每次動到 Rust 就要先 `pnpm --dir core wasm`。
+- **新主機沒有「開發人員模式」時，`pnpm tauri android build` 會失敗**：
+  Tauri 要在 `gen/android/app/src/main/jniLibs/arm64-v8a/` 建符號連結，
+  會出現 `You need SeCreateSymbolicLinkPrivilege` / `Creation symbolic link is not allowed`。
+  Rust 其實已經編譯完成，改用複製＋Gradle 直接打包：
+  ```powershell
+  $so = "src-tauri\target\aarch64-linux-android\release\libdocreader_editor_lib.so"
+  $dir = "src-tauri\gen\android\app\src\main\jniLibs\arm64-v8a"
+  New-Item -ItemType Directory -Force $dir | Out-Null
+  Copy-Item $so "$dir\libdocreader_editor_lib.so" -Force
+  cd src-tauri\gen\android
+  gradlew.bat assembleUniversalRelease `
+    -x rustBuildArm64Release -x rustBuildArmRelease `
+    -x rustBuildX86Release -x rustBuildX86_64Release
+  ```
+  （`-x` 是必要的：那些 task 會再跑 `pnpm.bat`，Gradle daemon 的 PATH 未必有。）
 - 用 `adb push` 覆蓋手機上的檔案後，Android 的「最近／下載」可能看不到，
   需補一次掃描：
   `adb shell content call --uri content://media --method scan_file --arg <路徑>`
 
 ## [待決] 下一步
 
-1. **PDF 標註：單筆改色／改文字**（建議先做 A 案）
-   - 在 `renderAnnotList()` 每列加兩個小按鈕：`改色`（循環黃→綠→粉紅）、`編輯`
-   - 改色：更新 `a.color` → `persistAnnotations()` → `repaintPage(a.page)` → `updateAnnotCount()`
-   - 編輯文字：螢光沿用 `a.text`、備註沿用 `a.text`；可直接重用現有的
-     `annot-modal`（`openNoteModal`）但需區分「備註」與「螢光文字」
-   - 完成後照例在 Android 實機驗證（開 `sample-3pages.pdf`，13 個既有標註）
-   - 注意：`core/src/main.ts` 的 `renderAnnotList()` 與 `annot-modal` 是既有程式，
-     只加欄位不改原有行為
-2. **更新伺服器**：把 `plugins.updater.endpoints` 換成真實 HTTPS 位址，
+1. **更新伺服器**：把 `plugins.updater.endpoints` 換成真實 HTTPS 位址，
    發布時開啟 `createUpdaterArtifacts` 並簽章（金鑰在 `M:\dev\shared\secrets`）
    - 需要你提供網址；`latest.json` 範例見 `docs/adr-0008-packaging.md`
-3. **正式簽章金鑰**：目前用 `tools/dev-keystore.jks`（密碼 `docreader`），
+2. **正式簽章金鑰**：目前用 `tools/dev-keystore.jks`（密碼 `docreader`），
    上架前要換成正式金鑰並備份到 `M:\dev\shared\secrets`
-4. **建置流程**：把 `pnpm --dir core wasm` 併進 `src-tauri/tauri.conf.json` 的
+3. **建置流程**：把 `pnpm --dir core wasm` 併進 `src-tauri/tauri.conf.json` 的
    `beforeBuildCommand`（目前只有 `pnpm --dir core build`），避免帶舊 WASM 出門
+4. **（可選）批次改色**：列表加勾選，一次套用顏色；目前是單筆改色
 
 （PDF 文字錨定已於 2026-11-30 修好；安裝檔已驗證；updater plugin 已接好；
 ODS 重複列/欄已可編輯；PDF 標註匯入已實作並實機驗證）

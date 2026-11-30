@@ -596,7 +596,14 @@ function updateAnnotCount(): void {
   renderAnnotList();
 }
 
-/** 標註列表：頁碼 + 摘要，點擊跳到該頁 */
+/** 標註列表：頁碼 + 摘要，點擊跳到該頁；每列可改色、改文字 */
+const ANNOT_COLOR_ORDER: AnnotationColor[] = ["yellow", "green", "pink"];
+
+function nextAnnotationColor(c: AnnotationColor): AnnotationColor {
+  const i = ANNOT_COLOR_ORDER.indexOf(c);
+  return ANNOT_COLOR_ORDER[(i + 1) % ANNOT_COLOR_ORDER.length];
+}
+
 function renderAnnotList(): void {
   const host = $("annot-list");
   if (host.hidden) return;
@@ -618,7 +625,26 @@ function renderAnnotList(): void {
     body.className = "body";
     body.textContent = a.text ? a.text.slice(0, 80) : `（第 ${a.page} 頁）`;
 
-    row.append(tag, body);
+    const acts = document.createElement("span");
+    acts.className = "acts";
+
+    if (a.type === "highlight") {
+      const colorBtn = document.createElement("button");
+      colorBtn.type = "button";
+      colorBtn.dataset.act = "color";
+      colorBtn.title = "切換顏色（黃→綠→粉紅）";
+      colorBtn.textContent = "改色";
+      acts.appendChild(colorBtn);
+    }
+
+    const editBtn = document.createElement("button");
+    editBtn.type = "button";
+    editBtn.dataset.act = "edit";
+    editBtn.title = a.type === "highlight" ? "編輯錨定文字" : "編輯備註";
+    editBtn.textContent = "編輯";
+    acts.appendChild(editBtn);
+
+    row.append(tag, body, acts);
     frag.appendChild(row);
   }
   host.replaceChildren(frag);
@@ -701,6 +727,19 @@ function openNoteModal(
   $("annot-delete").hidden = !existing;
   $("annot-modal").hidden = false;
   $<HTMLTextAreaElement>("annot-input").focus();
+  $<HTMLTextAreaElement>("annot-input").select();
+}
+
+/** 編輯螢光的錨定文字（沿用同一個 modal，只是換標題與目標） */
+function openHighlightTextModal(existing: HighlightAnnot): void {
+  editingNoteId = existing.id;
+  pendingNotePos = null;
+  $("annot-title").textContent = "編輯螢光文字";
+  $<HTMLTextAreaElement>("annot-input").value = existing.text;
+  $("annot-delete").hidden = false;
+  $("annot-modal").hidden = false;
+  $<HTMLTextAreaElement>("annot-input").focus();
+  $<HTMLTextAreaElement>("annot-input").select();
 }
 
 async function onAnnotClick(id: string): Promise<void> {
@@ -1892,16 +1931,17 @@ $("btn-annot-note").addEventListener("click", () => {
 
 $("annot-save").addEventListener("click", () => {
   const text = $<HTMLTextAreaElement>("annot-input").value.trim();
-  if (!text) {
+  const editing = editingNoteId
+    ? annotations.find((a) => a.id === editingNoteId)
+    : undefined;
+  // 新增備註不允許空白；編輯時允許清空（螢光可清掉錨定文字）
+  if (!text && !editing) {
     closeNoteModal();
     return;
   }
-  if (editingNoteId) {
-    const note = annotations.find((a) => a.id === editingNoteId);
-    if (note && note.type === "note") {
-      note.text = text;
-      repaintPage(note.page);
-    }
+  if (editing) {
+    editing.text = text;
+    repaintPage(editing.page);
   } else if (pendingNotePos) {
     const note: NoteAnnot = {
       id: createId(),
@@ -1952,13 +1992,30 @@ $("btn-annot-list").addEventListener("click", () => {
   renderAnnotList();
 });
 
-$("annot-list").addEventListener("click", (e) => {
-  const row = (e.target as HTMLElement).closest(
-    ".annot-row",
-  ) as HTMLElement | null;
-  if (!row?.dataset.id || !viewer) return;
+$("annot-list").addEventListener("click", async (e) => {
+  const target = e.target as HTMLElement;
+  const row = target.closest(".annot-row") as HTMLElement | null;
+  if (!row?.dataset.id) return;
   const annot = annotations.find((a) => a.id === row.dataset.id);
-  if (annot) viewer.goToPage(annot.page);
+  if (!annot) return;
+
+  const act = (target.closest("[data-act]") as HTMLElement | null)?.dataset.act;
+
+  if (act === "color" && annot.type === "highlight") {
+    annot.color = nextAnnotationColor(annot.color);
+    repaintPage(annot.page);
+    updateAnnotCount();
+    await persistAnnotations();
+    return;
+  }
+
+  if (act === "edit") {
+    if (annot.type === "highlight") openHighlightTextModal(annot);
+    else openNoteModal(annot.page, annot.x, annot.y, annot);
+    return;
+  }
+
+  if (viewer) viewer.goToPage(annot.page);
 });
 
 $("btn-annot-export").addEventListener("click", async () => {

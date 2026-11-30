@@ -384,6 +384,26 @@ textarea {
   white-space: nowrap;
 }
 
+.annot-row .acts {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 6px;
+}
+
+.annot-row .acts button {
+  padding: 2px 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  border-radius: 6px;
+  border: 1px solid #2b323c;
+  background: #1d222a;
+  color: var(--fg);
+}
+
+.annot-row .acts button:hover {
+  background: #262d37;
+}
+
 /* ---------- ODF（LibreOffice）唯讀 ---------- */
 
 .odf-view {
