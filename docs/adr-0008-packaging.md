@@ -18,19 +18,35 @@
 
 ## 二、檔案關聯
 
-`bundle.fileAssociations` 分成四組，安裝時寫入登錄檔並在「開啟方式」出現：
+`bundle.fileAssociations` 分成四組，**ProgID 一律加 `DocReader.` 前綴**：
 
-| 群組 | 副檔名 |
+| 群組 | 副檔名 | ProgID |
+|---|---|---|
+| Document | txt, md, pdf | `DocReader.Document` |
+| WordDocument | docx, odt, ott | `DocReader.WordDocument` |
+| Spreadsheet | xlsx, xlsm, ods, ots | `DocReader.Spreadsheet` |
+| Presentation | pptx, odp, otp | `DocReader.Presentation` |
+
+> ⚠️ 一開始用的是通用 ProgID（`WordDocument`、`Document`…），安裝後
+> 直接把 Word/Office 的關聯蓋掉（`HKCU\Software\Classes\WordDocument`
+> 會覆蓋 HKLM 的 Office 設定）。已改成專屬前綴。
+
+關聯指令為 `"<安裝路徑>\docreader-editor.exe" "%1"`，程式端由 `startup_file`
+command 讀取命令列參數並自動開啟（已實作、已驗證）。
+
+## 實機安裝驗證（2026-11-30）
+
+| 步驟 | 結果 |
 |---|---|
-| Document | txt, md, pdf |
-| WordDocument | docx, odt, ott |
-| Spreadsheet | xlsx, xlsm, ods, ots |
-| Presentation | pptx, odp, otp |
+| 靜默安裝 `/S` | 通過，exit 0，裝到 `%LOCALAPPDATA%\DocReader`（免管理員）|
+| ProgID 寫入 | `HKCU\Software\Classes\DocReader.WordDocument\shell\open\command` → 正確指向 exe |
+| 直接帶檔啟動 | 通過：`docreader-editor.exe sample.docx` 開啟並顯示「共 5 段」|
+| 雙擊 .docx | **仍由 Word 開啟**（Windows 11 預設程式保護，不允許安裝程式靜默搶預設）|
+| 卸載 `/S` | 通過：安裝目錄與 ProgID 皆移除，`.docx` 之後仍由 Word 開啟 |
+| 安裝檔大小 | 3.97 MB |
 
-關聯指令為 `"<安裝路徑>\DocReader.exe" "%1"`，程式端由 `startup_file` command
-讀取命令列參數並自動開啟（已實作、已驗證）。
-
-**未驗證**：實際安裝後雙擊檔案的流程（安裝會寫入使用者系統，需人工確認後再測）。
+**結論**：安裝後的效果是「出现在開啟方式」，符合規格書「測試檔案關聯（開啟方式）」；
+使用者要改成預設需自行到 Windows 設定選擇。這是 Windows 11 的限制，不是 bug。
 
 ## 三、Android：APK 簽章
 

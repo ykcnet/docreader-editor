@@ -40,25 +40,25 @@
     "fileAssociations": [
       {
         "ext": ["txt", "md", "pdf"],
-        "name": "Document",
+        "name": "DocReader.Document",
         "description": "文字、Markdown 與 PDF 文件",
         "role": "Viewer"
       },
       {
         "ext": ["docx", "odt", "ott"],
-        "name": "WordDocument",
+        "name": "DocReader.WordDocument",
         "description": "Word 與 OpenDocument 文字文件",
         "role": "Editor"
       },
       {
         "ext": ["xlsx", "xlsm", "ods", "ots"],
-        "name": "Spreadsheet",
+        "name": "DocReader.Spreadsheet",
         "description": "Excel 與 OpenDocument 試算表",
         "role": "Editor"
       },
       {
         "ext": ["pptx", "odp", "otp"],
-        "name": "Presentation",
+        "name": "DocReader.Presentation",
         "description": "PowerPoint 與 OpenDocument 簡報",
         "role": "Editor"
       }
