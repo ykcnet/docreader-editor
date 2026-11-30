@@ -85,7 +85,35 @@ command 讀取命令列參數並自動開啟（已實作、已驗證）。
 | 前端 | 工具列「檢查更新」按鈕：`check()` → 有新版跳確認 → `downloadAndInstall()` |
 | 權限 | `updater:default` |
 | 端點 | GitHub Releases（`releases/latest/download/latest.json`）|
-| 實測 | 未發 release 前按檢查更新會顯示下載失敗，不崩潰 |
+| 實測 | **0.1.0 → 0.1.1 完整更新成功**（見下）|
+
+### 第一次發版實測（2026-11-30）
+
+| 步驟 | 結果 |
+|---|---|
+| 本機做出「0.1.0＋updater」安裝版並安裝 | 通過 |
+| 按「檢查更新」 | 找到 0.1.1，確認後下載 GitHub 上的安裝檔 |
+| 簽章驗證 | 通過（錯誤簽章會被拒，這次能安裝代表簽章正確）|
+| 安裝與重啟 | 通過：`DisplayVersion=0.1.1`、exe `FileVersion=0.1.1` |
+
+> 注意：GitHub 上最早的 0.1.0 安裝檔是「加入 updater 之前」建的，裡面沒有
+> 「檢查更新」按鈕；要測更新必須先裝有 updater 的版本。
+
+### Android 正式簽章金鑰（2026-11-30）
+
+| 項目 | 內容 |
+|---|---|
+| Keystore | `M:\dev\shared\secrets\docreader-release.jks`（**不進 Git**）|
+| 密碼 | `M:\dev\shared\secrets\docreader-release-password.txt`（同資料夾，亦不進 Git）|
+| Alias | `docreader` |
+| 規格 | RSA 4096、有效 10,000 天 |
+| SHA-256 | `07:EC:8F:3C:A7:A6:A8:07:5E:70:59:30:7A:8E:9B:F2:C4:16:2E:C5:31:0C:27:DE:08:93:B0:07:C3:4A:A7:8E` |
+
+⚠️ 換金鑰後簽章不同，**已安裝的 dev-key 測試版必須先解除安裝**才能安裝新簽章版，
+解除安裝會清掉 App 內的 PDF 標註（localStorage）。
+
+Windows 安裝檔目前**未做 Authenticode 程式碼簽章**（沒有購買憑證），
+SmartScreen 會顯示「未知發行者」；這與 updater 的 minisign 簽章無關。
 
 發布更新時要做的事：
 

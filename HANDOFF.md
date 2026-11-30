@@ -3,9 +3,11 @@
 - 更新日期：2026-11-30
 - 專案根目錄：`M:\dev\projects\DocReader-Editor`
 - 遠端：`https://github.com/ykcnet/docreader-editor`（公開，分支 `main`）
-- 最新 commit：`45a36ba`（工作區乾淨）
-- 今日進度：PDF 文字錨定修正、安裝檔實機驗證、updater 接入、
-  ODS 重複列/欄可編輯、PDF 標註匯入、標註改色/改文字、WASM 併入建置
+- 版本：`0.1.1`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.1`）
+- 最新 commit：`29e2ac5`（工作區乾淨）
+- 今日進度：PDF 文字錨定修正、安裝檔實機驗證、updater 接入與首次發版、
+  ODS 重複列/欄可編輯、PDF 標註匯入／改色／批次改色、Markdown 四種檢視、
+  WASM 併入建置、Android 正式簽章金鑰
 
 ## 目前狀態：階段 0–6 主體完成
 
@@ -120,18 +122,16 @@
 
 ## [待決] 下一步
 
-1. **發第一個 release（含 updater 簽章）**
-   - 端點已指向 `https://github.com/ykcnet/docreader-editor/releases/latest/download/latest.json`
-   - 步驟：升版（`tauri.conf.json` + `Cargo.toml`）→ 開 `createUpdaterArtifacts: true`
-     → 設 `TAURI_SIGNING_PRIVATE_KEY=M:\dev\shared\secrets\docreader-updater.key`
-     → `pnpm tauri build` → 用 `.sig` 組 `latest.json` → 上傳 release
-   - 驗證：安裝舊版 → 按「檢查更新」應能下載並安裝（尚未實測）
-2. **正式簽章金鑰**：目前用 `tools/dev-keystore.jks`（密碼 `docreader`），
-   上架前要換成正式金鑰並備份到 `M:\dev\shared\secrets`
+1. **Android 換用正式金鑰重新簽署**
+   - 新 keystore：`M:\dev\shared\secrets\docreader-release.jks`（密碼在旁邊的
+     `docreader-release-password.txt`），指紋見 ADR-0008
+   - 已安裝的 dev-key 測試版**必須先解除安裝**（會清掉 App 內標註）
+2. **版本顯示與新版提示**（2026-11-30 討論中，尚未實作）
+   - 版本號顯示位置、啟動時自動檢查更新的呈現方式待確認
+3. **Windows Authenticode 憑證**（可選）：需購買憑證才能消除 SmartScreen 警告
 
-（PDF 文字錨定已於 2026-11-30 修好；安裝檔已驗證；updater plugin 已接好；
-ODS 重複列/欄已可編輯；PDF 標註匯入／改色／編輯文字／批次改色已完成；
-Markdown 四種檢視已完成）
+（PDF 文字錨定已修好；ODS 重複列/欄可編輯；標註匯入／改色／編輯／批次改色完成；
+Markdown 四種檢視完成；updater 已完成 0.1.0 → 0.1.1 實機更新驗證）
 
 ## 環境需求
 
