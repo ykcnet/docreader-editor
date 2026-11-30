@@ -15,7 +15,7 @@
 | 格式 | 閱讀 | 編輯 | 驗證 |
 |---|---|---|---|
 | TXT | ✅ | ✅ 編碼／換行／BOM 保留 | 雙平台 |
-| MD | ✅ 即時預覽 | ✅ | 雙平台 |
+| MD | ✅ 即時預覽（編輯／預覽／上下／並排）| ✅ | 雙平台 |
 | PDF | ✅ 文字層＋搜尋＋縮放 | 螢光／備註（sidecar，不改原檔）| 雙平台 |
 | DOCX | ✅ 段落 | ✅ 段落就地替換 | 雙平台（Word 開啟無修復）|
 | ODT | ✅ 段落／標題 | ✅ 段落替換 | Android |
@@ -66,6 +66,7 @@
 | Android 標註顏色／列表 | 綠色標註建立、列表可跳頁 | `and-88-annot-green-list.png` |
 | Android 標註匯入 | 新增 2、重複匯入不重複、重啟後仍在 | `and-129-import-result.png` |
 | Android 標註改色／改文字 | 綠→粉紅、錨定文字改為 EDITED_ANCHOR、重啟保留 | `and-137-color-changed.png`、`and-140-saved-text.png` |
+| Markdown 四種檢視 | 桌機並排／上下／預覽正常；上下模式捲動同步（雙平台）| `win-146-md-sync.png`、`and-150-md-sync.png` |
 | Windows NSIS 安裝檔 | 3.94 MB，腳本含 APP_ASSOCIATE | `docs/adr-0008-packaging.md` |
 | Windows 高 DPI | `PerMonitorV2`，控制項完整可見 | `docs/evidence/win-odp.png` |
 

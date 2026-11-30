@@ -57,7 +57,7 @@ import {
 import type { PdfMode, PdfViewer } from "./viewers/pdf";
 
 type DocKind = "txt" | "md" | "pdf" | "docx" | "odf" | "xlsx" | "pptx";
-type ViewMode = "edit" | "preview";
+type ViewMode = "edit" | "preview" | "split" | "side";
 
 interface DocxParagraph {
   index: number;
@@ -246,8 +246,10 @@ function setKind(kind: DocKind, render: DocKind = kind): void {
   }
 
   if (render === "md") {
-    setView("edit");
-    renderPreview();
+    // 桌機預設左右並排，窄螢幕預設純編輯（setView 會順便算好預覽）
+    setView(
+      window.matchMedia("(min-width: 900px)").matches ? "side" : "edit",
+    );
   } else {
     preview.replaceChildren();
   }
@@ -271,8 +273,34 @@ function setView(view: ViewMode): void {
   for (const btn of viewToggle.querySelectorAll("button")) {
     btn.classList.toggle("active", btn.dataset.view === view);
   }
-  if (view === "preview") renderPreview();
+  if (view === "preview" || view === "split" || view === "side") {
+    renderPreview();
+  }
+  if (view === "split") syncPreviewScroll();
 }
+
+/**
+ * 上下模式：預覽跟著編輯捲動（按比例，不是逐像素對齊）。
+ * 只做單向 editor → preview，避免兩邊互相回饋。
+ */
+let syncQueued = false;
+
+function syncPreviewScroll(): void {
+  if (workspace.dataset.view !== "split" || state.kind !== "md") return;
+  const max = editor.scrollHeight - editor.clientHeight;
+  const p = max > 0 ? editor.scrollTop / max : 0;
+  const pMax = preview.scrollHeight - preview.clientHeight;
+  preview.scrollTop = pMax > 0 ? p * pMax : 0;
+}
+
+editor.addEventListener("scroll", () => {
+  if (syncQueued) return;
+  syncQueued = true;
+  requestAnimationFrame(() => {
+    syncQueued = false;
+    syncPreviewScroll();
+  });
+});
 
 let previewTimer: number | undefined;
 
@@ -286,6 +314,8 @@ function renderPreview(): void {
   if (state.kind !== "md") return;
   try {
     preview.innerHTML = render_markdown(editor.value);
+    // 上下模式：重新渲染後把預覽對回編輯目前的位置
+    if (workspace.dataset.view === "split") syncPreviewScroll();
   } catch (e) {
     log(`預覽渲染失敗：${String(e)}`, "err");
   }

@@ -142,7 +142,7 @@ textarea {
   tab-size: 4;
 }
 
-/* 預覽：預設隱藏，MD 模式下由 data-view / 媒體查詢控制 */
+/* 預覽：預設隱藏，MD 模式下由 data-view 控制 */
 .preview {
   display: none;
   overflow-y: auto;
@@ -158,20 +158,52 @@ textarea {
 .workspace[data-mode="md"][data-view="preview"] .preview {
   display: block;
   border-left: 0;
+  border-top: 0;
+}
+
+/* 上下各半：編輯在上、預覽在下 */
+.workspace[data-mode="md"][data-view="split"] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.workspace[data-mode="md"][data-view="split"] > textarea,
+.workspace[data-mode="md"][data-view="split"] .preview {
+  display: block;
+}
+
+.workspace[data-mode="md"][data-view="split"] .preview {
+  border-left: 0;
+  border-top: 1px solid var(--border);
+}
+
+/* 左右並排（桌機預設；窄螢幕不提供，按鈕會隱藏） */
+.workspace[data-mode="md"][data-view="side"] {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.workspace[data-mode="md"][data-view="side"] > textarea,
+.workspace[data-mode="md"][data-view="side"] .preview {
+  display: block;
+}
+
+.workspace[data-mode="md"][data-view="side"] .preview {
+  border-left: 1px solid var(--border);
+  border-top: 0;
+}
+
+/* 窄螢幕：不提供「並排」 */
+@media (max-width: 899px) {
+  .view-toggle [data-view="side"] {
+    display: none;
+  }
 }
 
 @media (min-width: 900px) {
-  .workspace[data-mode="md"] {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
-
-  .workspace[data-mode="md"] textarea,
-  .workspace[data-mode="md"] .preview {
-    display: block;
-  }
-
+  /* 桌機也保留檢視切換（原本是隱藏） */
   .view-toggle {
-    display: none;
+    display: flex;
   }
 }
 
