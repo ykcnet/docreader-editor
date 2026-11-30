@@ -81,7 +81,7 @@
 ## 已知限制
 
 - Android 標註不會跟著 PDF 一起搬移（存在 App 內），換裝置或清除資料會遺失
-- 沒有標註匯入功能（匯出已支援）
+  （可用「匯出／匯入」手動搬移，見下方「匯入」）
 - 太斜的拖曳（非水平）仍只會取到部分行，屬正常行為
 
 ## 補充（2026-11-30）：文字錨定修好了
@@ -118,3 +118,27 @@ nearestD=5  span=68,505 374x23 "English line for font fallback check."
 | 顏色選擇（黃／綠／粉紅）| 通過：綠色標註建立成功，計數更新（`and-88`）|
 | 標註列表 | 通過：顯示頁碼與摘要，點擊可跳頁（`and-88`）|
 | 匯出 JSON | 已實作（走 `saveAs` 對話框），未在裝置上逐步驗證 |
+
+## 匯入（2026-11-30）
+
+工具列的「匯入」讀取 `.json`（與匯出同格式），流程：
+
+1. `gateway.openTextFile()` 開檔（桌面用 dialog 的 JSON 篩選、Android 走 SAF、瀏覽器用 `<input accept>`）
+2. `parseAnnotationFile()` 逐筆驗證；壞掉的項目略過，最多收 5000 筆
+3. `source` 與目前檔名不同時，先跳確認（座標是頁面比例，排版不同可能對不上）
+4. **以 id 合併**：同 id 覆蓋、其餘保留，存回 sidecar／localStorage
+5. 重繪受影響的頁面並更新計數
+
+驗證（Android，`sample-3pages.pdf` 原有 13 個標註）：
+
+| 動作 | 結果 |
+|---|---|
+| 首次匯入 `sample-3pages.pdf.annot.json` | `新增 2、覆蓋 0，目前共 15` |
+| 畫面 | 第 1 頁出現匯入的綠色高亮，列表有「p1 匯入測試高亮」「p2 匯入的備註」 |
+| 重複匯入同一檔 | 仍為 15 個（未重複新增）|
+| 重啟 App 後重開 PDF | 仍為 15 個，高亮位置不變 |
+
+證據：`and-129-import-result.png`、`and-135-persist.png`
+
+> Android 小坑：`adb push` 的 JSON 在 SAF 選檔器裡可能不會出現在資料夾清單，
+> 但用右上角搜尋就找得到；補一次 `content call … scan_file` 可讓它出現在清單。

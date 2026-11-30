@@ -24,6 +24,11 @@ export interface FileGateway {
   openFile(): Promise<OpenedFile | null>;
   /** 直接以路徑開檔（命令列參數、檔案關聯用）；瀏覽器不支援 */
   openPath(path: string): Promise<OpenedFile | null>;
+  /** 開啟純文字檔（例如匯入標註 JSON），回傳檔名與 UTF-8 內容 */
+  openTextFile(
+    extensions: string[],
+    description: string,
+  ): Promise<{ name: string; text: string } | null>;
   /**
    * 存檔。path 為 null 或 forceAs=true 時另存新檔。
    * 回傳實際寫入的識別碼；使用者取消則回傳 null。
@@ -137,6 +142,39 @@ class TauriGateway implements FileGateway {
       return null;
     }
   }
+
+  async openTextFile(
+    extensions: string[],
+    description: string,
+  ): Promise<{ name: string; text: string } | null> {
+    // Android 的 SAF 已是 `*/*`，JSON 也能選
+    if (isAndroid()) {
+      const picked = await invoke<SafPicked | null>(
+        "plugin:saf-document|open_document",
+      ).catch((e: unknown) => {
+        if (String(e).includes("cancelled")) return null;
+        throw e;
+      });
+      if (!picked) return null;
+      const bytes = await readFile(picked.uri);
+      return {
+        name: picked.name || displayName(picked.uri),
+        text: new TextDecoder().decode(bytes),
+      };
+    }
+
+    const selected = await openDialog({
+      multiple: false,
+      directory: false,
+      filters: [{ name: description, extensions }],
+    });
+    if (typeof selected !== "string") return null;
+    const bytes = await readFile(selected);
+    return {
+      name: displayName(selected),
+      text: new TextDecoder().decode(bytes),
+    };
+  }
 }
 
 class BrowserGateway implements FileGateway {
@@ -179,6 +217,24 @@ class BrowserGateway implements FileGateway {
 
   async openPath(_path: string): Promise<OpenedFile | null> {
     return null;
+  }
+
+  async openTextFile(
+    extensions: string[],
+    _description: string,
+  ): Promise<{ name: string; text: string } | null> {
+    return new Promise((resolve) => {
+      const input = document.createElement("input");
+      input.type = "file";
+      input.accept = extensions.map((e) => `.${e}`).join(",");
+      input.onchange = async () => {
+        const file = input.files?.[0];
+        if (!file) return resolve(null);
+        resolve({ name: file.name, text: await file.text() });
+      };
+      input.oncancel = () => resolve(null);
+      input.click();
+    });
   }
 }
 

@@ -61,6 +61,7 @@
 | Android ODS 重複區塊編輯 | 931 B、XML 合法、重複區塊未膨脹 | `and-126-saved4.png` |
 | Android PPTX 頁序 | PowerPoint 讀回順序已對調 | `pptx-reorder-dump.txt` |
 | Android 標註顏色／列表 | 綠色標註建立、列表可跳頁 | `and-88-annot-green-list.png` |
+| Android 標註匯入 | 新增 2、重複匯入不重複、重啟後仍在 | `and-129-import-result.png` |
 | Windows NSIS 安裝檔 | 3.94 MB，腳本含 APP_ASSOCIATE | `docs/adr-0008-packaging.md` |
 | Windows 高 DPI | `PerMonitorV2`，控制項完整可見 | `docs/evidence/win-odp.png` |
 
@@ -99,13 +100,12 @@
 
 1. **更新伺服器**：把 `plugins.updater.endpoints` 換成真實 HTTPS 位址，
    發布時開啟 `createUpdaterArtifacts` 並簽章（金鑰在 `M:\dev\shared\secrets`）
-2. PDF 標註匯入
-3. PDF 標註：批次改色、編輯標註文字
-4. 正式簽章金鑰（目前用 `tools/dev-keystore.jks` 測試）
-5. （建議）把 `pnpm --dir core wasm` 併進 `beforeBuildCommand`，避免再出舊 WASM
+2. PDF 標註：批次改色、編輯標註文字
+3. 正式簽章金鑰（目前用 `tools/dev-keystore.jks` 測試）
+4. （建議）把 `pnpm --dir core wasm` 併進 `beforeBuildCommand`，避免再出舊 WASM
 
 （PDF 文字錨定已於 2026-11-30 修好；安裝檔已驗證；updater plugin 已接好；
-ODS 重複列/欄已可編輯）
+ODS 重複列/欄已可編輯；PDF 標註匯入已實作並實機驗證）
 
 ## 環境需求
 

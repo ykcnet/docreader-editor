@@ -96,6 +96,30 @@ function serialize(name: string, annotations: Annotation[]): string {
   return JSON.stringify(data, null, 2);
 }
 
+/**
+ * 解析匯入的標註檔。
+ *
+ * 只接受 `{ annotations: [...] }` 形狀（與匯出格式相同），
+ * 逐筆驗證；壞掉的項目直接略過，不讓整個檔失敗。
+ */
+export function parseAnnotationFile(text: string): {
+  source: string;
+  annotations: Annotation[];
+} {
+  let source = "";
+  let list: Annotation[] = [];
+  try {
+    const data = JSON.parse(text) as Partial<AnnotFile>;
+    if (data && typeof data.source === "string") source = data.source;
+    if (data && Array.isArray(data.annotations)) {
+      list = data.annotations.filter(isValidAnnotation);
+    }
+  } catch {
+    // 不是 JSON：回傳空清單，由呼叫端提示
+  }
+  return { source, annotations: list.slice(0, 5000) };
+}
+
 export interface AnnotContext {
   /** 桌面：sidecar 路徑；Android / 瀏覽器：null */
   sidecarPath: string | null;

@@ -45,6 +45,7 @@ import {
   contextFor,
   createId,
   loadAnnotations,
+  parseAnnotationFile,
   saveAnnotations,
   type AnnotContext,
   type Annotation,
@@ -1986,6 +1987,55 @@ $("btn-annot-export").addEventListener("click", async () => {
     log(`已匯出標註（${annotations.length} 個）`, "ok");
   } catch (e) {
     log(`匯出失敗：${String(e)}`, "err");
+  }
+});
+
+$("btn-annot-import").addEventListener("click", async () => {
+  if (!annotCtx) {
+    log("請先開啟 PDF 再匯入標註", "err");
+    return;
+  }
+  try {
+    const picked = await gateway.openTextFile(["json"], "標註檔");
+    if (!picked) {
+      log("已取消匯入");
+      return;
+    }
+    const { source, annotations: incoming } = parseAnnotationFile(picked.text);
+    if (!incoming.length) {
+      log(`${picked.name} 裡沒有可用的標註`, "err");
+      return;
+    }
+    if (source && annotCtx.name && source !== annotCtx.name) {
+      const ok = await confirmOpen(
+        `這份標註是給「${source}」的，與目前的「${annotCtx.name}」不同。\n\n座標是相對頁面的比例，頁面排版不同時位置可能對不上。仍要匯入嗎？`,
+      );
+      if (!ok) {
+        log("已取消匯入");
+        return;
+      }
+    }
+
+    // 以 id 合併：同 id 覆蓋，其餘保留
+    const byId = new Map(annotations.map((a) => [a.id, a]));
+    const before = annotations.length;
+    let replaced = 0;
+    for (const a of incoming) {
+      if (byId.has(a.id)) replaced++;
+      byId.set(a.id, a);
+    }
+    annotations = [...byId.values()].sort(
+      (a, b) => a.page - b.page || a.createdAt - b.createdAt,
+    );
+    await persistAnnotations();
+    for (const page of new Set(incoming.map((a) => a.page))) repaintPage(page);
+    updateAnnotCount();
+    log(
+      `已匯入 ${picked.name}：新增 ${annotations.length - before}、覆蓋 ${replaced}，目前共 ${annotations.length} 個標註`,
+      "ok",
+    );
+  } catch (e) {
+    log(`匯入失敗：${String(e)}`, "err");
   }
 });
 
