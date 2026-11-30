@@ -70,6 +70,8 @@
 | Android 標註改色／改文字 | 綠→粉紅、錨定文字改為 EDITED_ANCHOR、重啟保留 | `and-137-color-changed.png`、`and-140-saved-text.png` |
 | Markdown 四種檢視 | 桌機並排／上下／預覽正常；上下模式捲動同步（雙平台）| `win-146-md-sync.png`、`and-150-md-sync.png` |
 | Android 批次改色 | 全選 13 個 → 套用 12 個（1 個同色免改）| `and-156-batch-applied.png` |
+| 版本顯示＋自動檢查 | 狀態列 `v0.1.1`、log 首行 `DocReader 0.1.1`；Android 隱藏更新鈕 | `win-160-log-open.png`、`and-165-app.png` |
+| 記錄面板預設關閉 | 啟動時收起，按「記錄」才展開 | 同上 |
 | Windows NSIS 安裝檔 | 3.94 MB，腳本含 APP_ASSOCIATE | `docs/adr-0008-packaging.md` |
 | Windows 高 DPI | `PerMonitorV2`，控制項完整可見 | `docs/evidence/win-odp.png` |
 
@@ -126,8 +128,9 @@
    - 新 keystore：`M:\dev\shared\secrets\docreader-release.jks`（密碼在旁邊的
      `docreader-release-password.txt`），指紋見 ADR-0008
    - 已安裝的 dev-key 測試版**必須先解除安裝**（會清掉 App 內標註）
-2. **版本顯示與新版提示**（2026-11-30 討論中，尚未實作）
-   - 版本號顯示位置、啟動時自動檢查更新的呈現方式待確認
+   - 已驗證：用新金鑰簽出的 APK 通過 `apksigner verify`，指紋相符
+2. **下一次發版（0.1.2）**：把版本顯示、自動檢查更新、記錄預設關閉一起帶出去
+   - 目前的 0.1.1 release 不含這些（發版後才做）
 3. **Windows Authenticode 憑證**（可選）：需購買憑證才能消除 SmartScreen 警告
 
 （PDF 文字錨定已修好；ODS 重複列/欄可編輯；標註匯入／改色／編輯／批次改色完成；

@@ -40,7 +40,7 @@ import initXlsx, {
   xlsx_set_cell,
   version as xlsxVersion,
 } from "../pkg/xlsx-io/xlsx-io";
-import { confirmOpen, createGateway, displayName } from "./io/gateway";
+import { confirmOpen, createGateway, displayName, isTauri } from "./io/gateway";
 import {
   contextFor,
   createId,
@@ -2250,6 +2250,49 @@ $("btn-log").addEventListener("click", () => {
 
 // ---------- 更新檢查 ----------
 
+/** Android 沒有 updater（APK 走側載／商店），相關功能要避開 */
+function updaterAvailable(): boolean {
+  return isTauri() && !/Android/i.test(navigator.userAgent);
+}
+
+/** 版本號：狀態列顯示 + 啟動時寫一則 log */
+async function showAppVersion(): Promise<void> {
+  let version = "dev";
+  if (isTauri()) {
+    try {
+      const { getVersion } = await import("@tauri-apps/api/app");
+      version = await getVersion();
+    } catch {
+      // 取不到就維持 dev，不影響其他功能
+    }
+  }
+  const label = $("app-version");
+  label.textContent = version === "dev" ? "dev" : `v${version}`;
+  log(`DocReader ${version}`);
+}
+
+/** 啟動後背景檢查一次；有新版只改按鈕，不打擾使用者 */
+function initAutoUpdateCheck(): void {
+  if (!updaterAvailable()) {
+    // Android／瀏覽器沒有 updater，直接隱藏按鈕避免誤按
+    $("btn-update").hidden = true;
+    return;
+  }
+  window.setTimeout(async () => {
+    try {
+      const { check } = await import("@tauri-apps/plugin-updater");
+      const update = await check();
+      if (!update) return;
+      const btn = $<HTMLButtonElement>("btn-update");
+      btn.classList.add("has-update");
+      btn.textContent = "有新版本";
+      log(`有新版本 ${update.version}，按「有新版本」可下載`, "ok");
+    } catch {
+      // 離線或端點暫時不可用：靜默，不要干擾閱讀
+    }
+  }, 3000);
+}
+
 $("btn-update").addEventListener("click", async () => {
   if (!("__TAURI_INTERNALS__" in window)) {
     log("瀏覽器模式不支援更新檢查", "err");
@@ -2260,6 +2303,9 @@ $("btn-update").addEventListener("click", async () => {
     log("檢查更新中…");
     const update = await check();
     if (!update) {
+      const btn = $<HTMLButtonElement>("btn-update");
+      btn.classList.remove("has-update");
+      btn.textContent = "檢查更新";
       log("目前是最新版本", "ok");
       return;
     }
@@ -2297,6 +2343,8 @@ async function boot(): Promise<void> {
     log(`WASM 載入失敗：${String(e)}`, "err");
   }
   log(`外殼：${gateway.kind}（可用「自我測試」驗證核心）`);
+  void showAppVersion();
+  initAutoUpdateCheck();
   runSelfTest();
   await openStartupFile();
 }

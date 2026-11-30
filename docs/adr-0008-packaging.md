@@ -85,6 +85,9 @@ command 讀取命令列參數並自動開啟（已實作、已驗證）。
 | 前端 | 工具列「檢查更新」按鈕：`check()` → 有新版跳確認 → `downloadAndInstall()` |
 | 權限 | `updater:default` |
 | 端點 | GitHub Releases（`releases/latest/download/latest.json`）|
+| 啟動檢查 | 啟動 3 秒後背景 `check()`；有新版只改按鈕（`有新版本`＋外框變色）並寫一則 log，不彈窗 |
+| 版本顯示 | 狀態列右側常駐 `v0.1.1`，啟動時 log 記一則 `DocReader 0.1.1` |
+| 平台限制 | Android／瀏覽器沒有 updater：按鈕自動隱藏、不自動檢查 |
 | 實測 | **0.1.0 → 0.1.1 完整更新成功**（見下）|
 
 ### 第一次發版實測（2026-11-30）

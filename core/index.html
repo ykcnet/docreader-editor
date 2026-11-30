@@ -9,7 +9,7 @@
     <title>DocReader Editor</title>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
-  <body>
+  <body class="log-hidden">
     <header class="toolbar">
       <span class="brand">DocReader</span>
       <button id="btn-open" type="button">開啟</button>
@@ -33,6 +33,7 @@
       <span id="info-eol"></span>
       <span id="info-size"></span>
       <span id="info-dirty" class="dirty"></span>
+      <span id="app-version" class="app-version" title="DocReader 版本"></span>
     </div>
 
     <div class="pdf-controls" id="pdf-controls" hidden>

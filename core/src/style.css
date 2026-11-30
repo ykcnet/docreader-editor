@@ -114,6 +114,19 @@ button:disabled {
   color: var(--danger);
 }
 
+/* 版本號固定在資訊列最右側 */
+.app-version {
+  margin-left: auto;
+  color: #6f7783;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 自動檢查發現新版時的按鈕狀態 */
+#btn-update.has-update {
+  border-color: #ff8a5c;
+  color: #ffb38f;
+}
+
 .workspace {
   flex: 1 1 auto;
   min-height: 0;

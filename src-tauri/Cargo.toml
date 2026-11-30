@@ -1,4 +1,4 @@
-﻿[package]
+[package]
 name = "docreader-editor"
 version = "0.1.1"
 description = "DocReader Editor"

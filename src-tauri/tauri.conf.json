@@ -35,31 +35,31 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "shortDescription": "頛??辣?梯??楊頛臬",
-    "longDescription": "?舀 TXT?arkdown?DF?OCX?LSX?PTX ??LibreOffice嚗DT/ODS/ODP嚗?頝典像?圈霈???楊頛臬極?瑯?,
+    "shortDescription": "輕量文件閱讀與編輯器",
+    "longDescription": "支援 TXT、Markdown、PDF、DOCX、XLSX、PPTX 與 LibreOffice（ODT/ODS/ODP）的跨平台閱讀與輕量編輯工具。",
     "fileAssociations": [
       {
         "ext": ["txt", "md", "pdf"],
         "name": "DocReader.Document",
-        "description": "???arkdown ??PDF ?辣",
+        "description": "文字、Markdown 與 PDF 文件",
         "role": "Viewer"
       },
       {
         "ext": ["docx", "odt", "ott"],
         "name": "DocReader.WordDocument",
-        "description": "Word ??OpenDocument ???辣",
+        "description": "Word 與 OpenDocument 文字文件",
         "role": "Editor"
       },
       {
         "ext": ["xlsx", "xlsm", "ods", "ots"],
         "name": "DocReader.Spreadsheet",
-        "description": "Excel ??OpenDocument 閰衣?銵?,
+        "description": "Excel 與 OpenDocument 試算表",
         "role": "Editor"
       },
       {
         "ext": ["pptx", "odp", "otp"],
         "name": "DocReader.Presentation",
-        "description": "PowerPoint ??OpenDocument 蝪∪",
+        "description": "PowerPoint 與 OpenDocument 簡報",
         "role": "Editor"
       }
     ],
