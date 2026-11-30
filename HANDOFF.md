@@ -3,11 +3,11 @@
 - 更新日期：2026-11-30
 - 專案根目錄：`M:\dev\projects\DocReader-Editor`
 - 遠端：`https://github.com/ykcnet/docreader-editor`（公開，分支 `main`）
-- 版本：`0.1.1`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.1`）
-- 最新 commit：`29e2ac5`（工作區乾淨）
-- 今日進度：PDF 文字錨定修正、安裝檔實機驗證、updater 接入與首次發版、
+- 版本：`0.1.2`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.2`）
+- 最新 commit：`5c7127f`（工作區乾淨）
+- 今日進度：PDF 文字錨定修正、安裝檔實機驗證、updater 接入與兩次發版、
   ODS 重複列/欄可編輯、PDF 標註匯入／改色／批次改色、Markdown 四種檢視、
-  WASM 併入建置、Android 正式簽章金鑰
+  WASM 併入建置、Android 正式簽章金鑰、版本顯示與自動更新提示
 
 ## 目前狀態：階段 0–6 主體完成
 
@@ -71,6 +71,8 @@
 | Markdown 四種檢視 | 桌機並排／上下／預覽正常；上下模式捲動同步（雙平台）| `win-146-md-sync.png`、`and-150-md-sync.png` |
 | Android 批次改色 | 全選 13 個 → 套用 12 個（1 個同色免改）| `and-156-batch-applied.png` |
 | 版本顯示＋自動檢查 | 狀態列 `v0.1.1`、log 首行 `DocReader 0.1.1`；Android 隱藏更新鈕 | `win-160-log-open.png`、`and-165-app.png` |
+| 自動提示與更新 | 0.1.1 → 按鈕變「有新版本」→ 更新至 0.1.2 | `win-170-update-badge.png`、`win-172-updated.png` |
+| Android 0.1.2 | `versionName=0.1.2`、同金鑰覆蓋安裝、資料保留 | `and-173-release-012.png` |
 | 記錄面板預設關閉 | 啟動時收起，按「記錄」才展開 | 同上 |
 | 鍵盤遮擋 | 手機開鍵盤後文件可捲到底，最後一行在鍵盤上方 | `and-169-ime-scrolled.png` |
 | Windows NSIS 安裝檔 | 3.94 MB，腳本含 APP_ASSOCIATE | `docs/adr-0008-packaging.md` |
@@ -125,17 +127,15 @@
 
 ## [待決] 下一步
 
-1. **Android 換用正式金鑰重新簽署**
-   - 新 keystore：`M:\dev\shared\secrets\docreader-release.jks`（密碼在旁邊的
-     `docreader-release-password.txt`），指紋見 ADR-0008
-   - 已安裝的 dev-key 測試版**必須先解除安裝**（會清掉 App 內標註）
-   - 已驗證：用新金鑰簽出的 APK 通過 `apksigner verify`，指紋相符
-2. **下一次發版（0.1.2）**：把版本顯示、自動檢查更新、記錄預設關閉一起帶出去
-   - 目前的 0.1.1 release 不含這些（發版後才做）
-3. **Windows Authenticode 憑證**（可選）：需購買憑證才能消除 SmartScreen 警告
+1. **Windows Authenticode 憑證**（可選）：需購買憑證才能消除 SmartScreen 警告
+2. **下次發版**：改 `tauri.conf.json` / `Cargo.toml` / `core/package.json` 版本 →
+   `TAURI_SIGNING_PRIVATE_KEY=… pnpm tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'`
+   → 用 `.sig` 組 `latest.json` → 上傳 release
+3. **（可選）把 APK 也附到 GitHub release**，方便手機直接下載
 
 （PDF 文字錨定已修好；ODS 重複列/欄可編輯；標註匯入／改色／編輯／批次改色完成；
-Markdown 四種檢視完成；updater 已完成 0.1.0 → 0.1.1 實機更新驗證）
+Markdown 四種檢視完成；updater 已完成 0.1.0→0.1.1、0.1.1→0.1.2 兩次驗證；
+Android 已改用正式金鑰並升到 0.1.2）
 
 ## 環境需求
 
