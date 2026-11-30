@@ -641,10 +641,218 @@ fn sheet_span(xml: &str, sheet_name: &str) -> Option<(usize, usize)> {
     None
 }
 
+/// 移除標籤中的某個屬性（含前導空白）。
+fn strip_attr(tag: &str, name: &str) -> String {
+    let needle = format!(" {name}=");
+    let mut out = String::with_capacity(tag.len());
+    let mut rest = tag;
+    loop {
+        match rest.find(&needle) {
+            None => {
+                out.push_str(rest);
+                return out;
+            }
+            Some(pos) => {
+                out.push_str(&rest[..pos]);
+                let after = &rest[pos..];
+                if let Some(q1) = after.find('"') {
+                    if let Some(q2) = after[q1 + 1..].find('"') {
+                        rest = &after[q1 + 1 + q2 + 1..];
+                        continue;
+                    }
+                }
+                out.push_str(after);
+                return out;
+            }
+        }
+    }
+}
+
+/// 改寫標籤上的重複數屬性：`n <= 1` 時移除，否則設為 `n`。
+fn set_repeat(tag: &str, name: &str, n: usize) -> String {
+    let stripped = strip_attr(tag, name);
+    if n <= 1 {
+        return stripped;
+    }
+    let end = stripped.rfind('>').unwrap_or(stripped.len());
+    let at = if stripped[..end].ends_with('/') {
+        end - 1
+    } else {
+        end
+    };
+    let mut out = String::with_capacity(stripped.len() + 32);
+    out.push_str(&stripped[..at]);
+    out.push_str(&format!(" {name}=\"{n}\""));
+    out.push_str(&stripped[at..]);
+    out
+}
+
+/// 若目標列落在 `number-rows-repeated` 區塊內，把該區塊拆成
+/// 「之前 / 目標 / 之後」三段。三段的內容與重複次數合起來和原本等價，
+/// 檔案大小不會膨脹，也不受重複次數上限影響。
+fn split_row_block(body: &str, target_row: usize) -> Result<String, String> {
+    let mut row_index = 0usize;
+    let mut i = 0usize;
+    while let Some(rel) = body[i..].find('<') {
+        let start = i + rel;
+        let te = find_tag_end(body, start);
+        let tag = &body[start..te];
+        let is_row = tag_name(tag) == "table:table-row" && !tag.starts_with("</");
+        if !is_row {
+            i = te;
+            continue;
+        }
+        if tag.trim_end().ends_with("/>") {
+            row_index += 1;
+            i = te;
+            continue;
+        }
+        let close = body[te..]
+            .find("</table:table-row>")
+            .ok_or_else(|| "列格式異常".to_string())?
+            + te;
+        let block_end = close + "</table:table-row>".len();
+        let rep = attr(tag, "table:number-rows-repeated")
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or(1);
+
+        if rep > 1 && target_row >= row_index && target_row < row_index + rep {
+            let inner = &body[te..close];
+            let k = target_row - row_index;
+            let parts = [(k, false), (1, true), (rep - k - 1, false)];
+            let mut repl = String::with_capacity(inner.len() * 3 + tag.len() * 3);
+            for (n, is_target) in parts {
+                if n == 0 {
+                    continue;
+                }
+                repl.push_str(&set_repeat(
+                    tag,
+                    "table:number-rows-repeated",
+                    if is_target { 1 } else { n },
+                ));
+                repl.push_str(inner);
+                repl.push_str("</table:table-row>");
+            }
+            let mut out = String::with_capacity(body.len() + repl.len());
+            out.push_str(&body[..start]);
+            out.push_str(&repl);
+            out.push_str(&body[block_end..]);
+            return Ok(out);
+        }
+
+        row_index += rep;
+        i = block_end;
+    }
+    Ok(body.to_string())
+}
+
+/// 在目標列內，若目標欄落在 `number-columns-repeated` 區塊內，
+/// 把該區塊拆成「之前 / 目標 / 之後」三段（同 `split_row_block`）。
+fn split_cell_block(body: &str, row: usize, col: usize) -> Result<String, String> {
+    // 先定位列（重複列已由 split_row_block 拆開，目標列必為單獨一列）
+    let mut row_index = 0usize;
+    let mut i = 0usize;
+    let (row_start, row_end) = loop {
+        let Some(rel) = body[i..].find('<') else {
+            return Ok(body.to_string());
+        };
+        let start = i + rel;
+        let te = find_tag_end(body, start);
+        let tag = &body[start..te];
+        if tag_name(tag) == "table:table-row" && !tag.starts_with("</") {
+            if tag.trim_end().ends_with("/>") {
+                if row_index == row {
+                    return Ok(body.to_string());
+                }
+                row_index += 1;
+                i = te;
+                continue;
+            }
+            let close = body[te..]
+                .find("</table:table-row>")
+                .ok_or_else(|| "列格式異常".to_string())?
+                + te;
+            let block_end = close + "</table:table-row>".len();
+            if row_index == row {
+                break (te, close);
+            }
+            row_index += attr(tag, "table:number-rows-repeated")
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(1);
+            i = block_end;
+            continue;
+        }
+        i = te;
+    };
+
+    let row_inner = &body[row_start..row_end];
+    let mut col_index = 0usize;
+    let mut j = 0usize;
+    while let Some(rel) = row_inner[j..].find('<') {
+        let s = j + rel;
+        let te = find_tag_end(row_inner, s);
+        let tag = &row_inner[s..te];
+        if tag_name(tag) == "table:table-cell" && !tag.starts_with("</") {
+            let rep = attr(tag, "table:number-columns-repeated")
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(1);
+            let self_closing = tag.trim_end().ends_with("/>");
+            let cell_end = if self_closing {
+                te
+            } else {
+                row_inner[te..]
+                    .find("</table:table-cell>")
+                    .map(|r| te + r + "</table:table-cell>".len())
+                    .ok_or_else(|| "儲存格格式異常".to_string())?
+            };
+            if rep > 1 && col >= col_index && col < col_index + rep {
+                let k = col - col_index;
+                // inner 不含收尾標籤，否則每份拷貝都會多一組 </table:table-cell>
+                let inner_end = if self_closing {
+                    te
+                } else {
+                    cell_end - "</table:table-cell>".len()
+                };
+                let inner = &row_inner[te..inner_end];
+                let parts = [(k, false), (1, true), (rep - k - 1, false)];
+                let mut repl = String::with_capacity(inner.len() * 3 + tag.len() * 3);
+                for (n, is_target) in parts {
+                    if n == 0 {
+                        continue;
+                    }
+                    repl.push_str(&set_repeat(
+                        tag,
+                        "table:number-columns-repeated",
+                        if is_target { 1 } else { n },
+                    ));
+                    if self_closing {
+                        // 自閉合標籤已含 `/`，不會有內文
+                        continue;
+                    }
+                    repl.push_str(inner);
+                    repl.push_str("</table:table-cell>");
+                }
+                let abs_start = row_start + s;
+                let abs_end = row_start + cell_end;
+                let mut out = String::with_capacity(body.len() + repl.len());
+                out.push_str(&body[..abs_start]);
+                out.push_str(&repl);
+                out.push_str(&body[abs_end..]);
+                return Ok(out);
+            }
+            col_index += rep;
+            j = cell_end;
+            continue;
+        }
+        j = te;
+    }
+    Ok(body.to_string())
+}
+
 /// 第 `row` 列、第 `col` 欄的儲存格範圍。
 ///
-/// 遇到 `table:number-rows-repeated` / `number-columns-repeated` 大於 1 時回傳錯誤：
-/// 展開後的位置無法安全對應回原始 XML，寧可拒絕也不要改錯格。
+/// 呼叫前必須先以 `split_row_block` / `split_cell_block` 把目標所在的重複
+/// 區塊拆開，這裡才能假設目標列與目標欄都是獨立節點。
 fn cell_span(body: &str, row: usize, col: usize) -> Result<(usize, usize), String> {
     let mut row_index = 0usize;
     let mut i = 0usize;
@@ -658,14 +866,11 @@ fn cell_span(body: &str, row: usize, col: usize) -> Result<(usize, usize), Strin
             let rows_repeated = attr(tag, "table:number-rows-repeated")
                 .and_then(|v| v.parse::<usize>().ok())
                 .unwrap_or(1);
-            if rows_repeated > 1 {
-                return Err("這個工作表有合併/重複的列，暫不支援編輯".into());
-            }
             if tag.trim_end().ends_with("/>") {
                 if row_index == row {
                     return Err("目標是空白列，請改在 XLSX 或支援的檔案上編輯".into());
                 }
-                row_index += 1;
+                row_index += rows_repeated;
                 i = tag_end;
                 continue;
             }
@@ -686,21 +891,22 @@ fn cell_span(body: &str, row: usize, col: usize) -> Result<(usize, usize), Strin
                         let cols_repeated = attr(t2, "table:number-columns-repeated")
                             .and_then(|v| v.parse::<usize>().ok())
                             .unwrap_or(1);
-                        if cols_repeated > 1 {
-                            return Err("這個工作表有重複的欄，暫不支援編輯".into());
-                        }
-                        if col_index == col {
-                            let end = if t2.trim_end().ends_with("/>") {
-                                te2
-                            } else {
-                                body[te2..].find("</table:table-cell>")
-                                    .map(|r| te2 + r + "</table:table-cell>".len())
-                                    .ok_or_else(|| "儲存格格式異常".to_string())?
-                            };
+                        let end = if t2.trim_end().ends_with("/>") {
+                            te2
+                        } else {
+                            body[te2..]
+                                .find("</table:table-cell>")
+                                .map(|r| te2 + r + "</table:table-cell>".len())
+                                .ok_or_else(|| "儲存格格式異常".to_string())?
+                        };
+                        if col >= col_index && col < col_index + cols_repeated {
+                            if cols_repeated > 1 {
+                                return Err("這個工作表有重複的欄，暫不支援編輯".into());
+                            }
                             return Ok((s2, end));
                         }
-                        col_index += 1;
-                        j = te2;
+                        col_index += cols_repeated;
+                        j = end;
                         continue;
                     }
                     j = te2;
@@ -708,8 +914,12 @@ fn cell_span(body: &str, row: usize, col: usize) -> Result<(usize, usize), Strin
                 return Err(format!("第 {} 列沒有第 {} 欄", row + 1, col + 1));
             }
 
-            row_index += 1;
-            i = tag_end + body[tag_end..].find("</table:table-row>").map(|r| r + 13).unwrap_or(0);
+            row_index += rows_repeated;
+            i = tag_end
+                + body[tag_end..]
+                    .find("</table:table-row>")
+                    .map(|r| r + "</table:table-row>".len())
+                    .unwrap_or(0);
             continue;
         }
         i = tag_end;
@@ -729,13 +939,15 @@ pub fn ods_replace_cell(
     let (body_start, body_end) = sheet_span(&xml, sheet_name)
         .ok_or_else(|| format!("找不到工作表「{sheet_name}」"))?;
     let body = &xml[body_start..body_end];
+
+    // 目標若落在重複的列/欄區塊內，先把該區塊拆成獨立節點再定位
+    let with_row = split_row_block(body, row)?;
+    let expanded = split_cell_block(&with_row, row, col)?;
+    let body = expanded.as_str();
     let (start, end) = cell_span(body, row, col)?;
 
-    let abs_start = body_start + start;
-    let abs_end = body_start + end;
-
     // 保留原本的儲存格樣式
-    let original = &xml[abs_start..abs_end];
+    let original = &body[start..end];
     let style = attr(original.split('>').next().unwrap_or(""), "table:style-name")
         .map(|s| format!(" table:style-name=\"{s}\""))
         .unwrap_or_default();
@@ -756,9 +968,11 @@ pub fn ods_replace_cell(
     };
 
     let mut updated = String::with_capacity(xml.len() + new_cell.len());
-    updated.push_str(&xml[..abs_start]);
+    updated.push_str(&xml[..body_start]);
+    updated.push_str(&body[..start]);
     updated.push_str(&new_cell);
-    updated.push_str(&xml[abs_end..]);
+    updated.push_str(&body[end..]);
+    updated.push_str(&xml[body_end..]);
     rebuild_zip(bytes, &updated)
 }
 
@@ -832,7 +1046,7 @@ pub fn ods_replace_cell_js(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
+    use std::io::{Read, Write};
     use zip::write::SimpleFileOptions;
     use zip::{CompressionMethod, ZipWriter};
 
@@ -885,6 +1099,26 @@ mod tests {
    <table:table-row>
     <table:table-cell office:value-type="string"><text:p>ODT</text:p></table:table-cell>
     <table:table-cell office:value-type="float" office:value="42"/>
+   </table:table-row>
+  </table:table>
+ </office:spreadsheet></office:body>
+</office:document-content>"#;
+
+    /// 含重複列與重複欄的 ODS：用來驗證在重複區塊內編輯
+    const ODS_REPEAT: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+ xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"
+ xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.3">
+ <office:body><office:spreadsheet>
+  <table:table table:name="工作表1">
+   <table:table-row>
+    <table:table-cell office:value-type="string"><text:p>標題</text:p></table:table-cell>
+    <table:table-cell office:value-type="string"><text:p>A</text:p></table:table-cell>
+    <table:table-cell office:value-type="string"><text:p>B</text:p></table:table-cell>
+   </table:table-row>
+   <table:table-row table:number-rows-repeated="3">
+    <table:table-cell office:value-type="string"><text:p>列</text:p></table:table-cell>
+    <table:table-cell table:number-columns-repeated="2" office:value-type="string"><text:p>格</text:p></table:table-cell>
    </table:table-row>
   </table:table>
  </office:spreadsheet></office:body>
@@ -1029,6 +1263,36 @@ mod tests {
         assert_eq!(sheets[0].rows[1][0].text, "ODT");
         assert_eq!(sheets[0].rows[1][1].text, "999");
         assert_eq!(sheets[0].rows[1][1].value_type, "float");
+    }
+
+    #[test]
+    fn replaces_ods_cell_inside_repeated_blocks() {
+        let src = build_odf("application/vnd.oasis.opendocument.spreadsheet", ODS_REPEAT);
+        // 第 3 列（0 起算 2）在重複列區塊內，第 3 欄（0 起算 2）在重複欄區塊內
+        let updated = ods_replace_cell(&src, "工作表1", 2, 2, "改過").unwrap();
+        let sheets = ods_sheets(&updated).unwrap();
+        let rows = &sheets[0].rows;
+        assert_eq!(rows.len(), 4, "重複列拆開後總列數應不變");
+        assert_eq!(rows[2][2].text, "改過");
+        assert_eq!(rows[1][2].text, "格", "同欄其他列不應被改");
+        assert_eq!(rows[3][2].text, "格", "後面的列不應被改");
+        assert_eq!(rows[2][1].text, "格", "同列其他欄不應被改");
+        assert_eq!(rows[0][1].text, "A");
+
+        // XML 結構必須仍然平衡（曾因 inner 含收尾標籤而多出 </table:table-cell>）
+        let mut archive = ZipArchive::new(Cursor::new(updated.as_slice())).unwrap();
+        let mut content = String::new();
+        archive
+            .by_name("content.xml")
+            .unwrap()
+            .read_to_string(&mut content)
+            .unwrap();
+        let opens = content.matches("<table:table-cell").count();
+        let closes = content.matches("</table:table-cell>").count();
+        assert_eq!(opens, closes, "儲存格開合標籤數量不一致：{content}");
+        let rows_open = content.matches("<table:table-row").count();
+        let rows_close = content.matches("</table:table-row>").count();
+        assert_eq!(rows_open, rows_close, "列開合標籤數量不一致：{content}");
     }
 
     #[test]

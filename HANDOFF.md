@@ -16,7 +16,7 @@
 | PDF | ✅ 文字層＋搜尋＋縮放 | 螢光／備註（sidecar，不改原檔）| 雙平台 |
 | DOCX | ✅ 段落 | ✅ 段落就地替換 | 雙平台（Word 開啟無修復）|
 | ODT | ✅ 段落／標題 | ✅ 段落替換 | Android |
-| ODS | ✅ 工作表／表格 | ✅ 儲存格（重複列/欄的工作表除外）| Android |
+| ODS | ✅ 工作表／表格 | ✅ 儲存格（含重複列/欄）| Android |
 | ODP | ✅ 投影片文字 | ✅ 文字片段 | Android |
 | XLSX | ✅ 工作表／表格 | ✅ 儲存格 | Android（Excel 開啟無修復）|
 | PPTX | ✅ 投影片文字 | ✅ 文字片段＋頁序重排 | Android（PowerPoint 開啟無修復）|
@@ -31,7 +31,7 @@
   | `textcodec` | 編碼偵測（UTF-8/Big5/GB18030）、BOM 與換行保留 | 5 |
   | `mdrender` | Markdown → HTML（raw HTML 轉義）| 8 |
   | `docx-text` | DOCX 段落讀取與就地替換 | 8 |
-  | `odf-read` | ODT/ODS/ODP 讀取，ODT 段落與 ODP 文字替換 | 9 |
+  | `odf-read` | ODT/ODS/ODP 讀取，ODT 段落與 ODP 文字替換、ODS 儲存格（含重複列/欄）| 12 |
   | `xlsx-io` | XLSX 讀取（calamine）與儲存格 XML 手術 | 6 |
   | `pptx-text` | PPTX 投影片文字讀取與 `a:t` 替換 | 3 |
 - **PDF**：`pdfjs-dist` 6.5（worker 以 Vite `?url` 打包，全離線）
@@ -58,6 +58,7 @@
 | Android ODT 編輯 | XML 合法、其他段落不變 | `sample-odt-edited.odt` |
 | Android PPTX 編輯 | PowerPoint 讀回無修復 | `pptx-edited-dump.txt` |
 | Android ODS 編輯 | 911 B、XML 合法、其他儲存格不變 | `sample-ods-edited.ods` |
+| Android ODS 重複區塊編輯 | 931 B、XML 合法、重複區塊未膨脹 | `and-126-saved4.png` |
 | Android PPTX 頁序 | PowerPoint 讀回順序已對調 | `pptx-reorder-dump.txt` |
 | Android 標註顏色／列表 | 綠色標註建立、列表可跳頁 | `and-88-annot-green-list.png` |
 | Windows NSIS 安裝檔 | 3.94 MB，腳本含 APP_ASSOCIATE | `docs/adr-0008-packaging.md` |
@@ -78,22 +79,33 @@
 
 ### 格式
 - XLSX：不保留公式（寫入值即覆蓋）、讀取上限 500 列 × 60 欄、圖表不顯示
-- ODS：唯讀
-- PPTX：不支援頁面重排與新增形狀
+- ODS：重複列/欄已可編輯；只剩「整列空白」的列不支援
+- PPTX：不支援新增形狀（頁序重排已支援）
 - ODP：不支援頁面重排；`.odp` 在 Android 選檔器「最近」可能看不到
   （MIME 未登記，已改為不限制檔案類型）
 - DOCX / ODT / ODP / PPTX：只改文字，不動版面；段落內局部樣式會被統一
 - PDF：搜尋不支援跨 text span 的長字串高亮
 
+### 建置
+- **`pnpm wasm` 不會自動執行**：`beforeBuildCommand` 只跑 `vite build`。
+  改了 `core/crates/*` 卻沒先 `pnpm wasm`，APK 會帶著舊的 WASM
+  （實際踩過：ODS 修正明明寫了，實機卻還是舊訊息）。
+  每次動到 Rust 就要先 `pnpm --dir core wasm`。
+- 用 `adb push` 覆蓋手機上的檔案後，Android 的「最近／下載」可能看不到，
+  需補一次掃描：
+  `adb shell content call --uri content://media --method scan_file --arg <路徑>`
+
 ## [待決] 下一步
 
 1. **更新伺服器**：把 `plugins.updater.endpoints` 換成真實 HTTPS 位址，
    發布時開啟 `createUpdaterArtifacts` 並簽章（金鑰在 `M:\dev\shared\secrets`）
-2. ODS 重複列/欄的編輯、PDF 標註匯入
+2. PDF 標註匯入
 3. PDF 標註：批次改色、編輯標註文字
 4. 正式簽章金鑰（目前用 `tools/dev-keystore.jks` 測試）
+5. （建議）把 `pnpm --dir core wasm` 併進 `beforeBuildCommand`，避免再出舊 WASM
 
-（PDF 文字錨定已於 2026-11-30 修好；安裝檔已驗證；updater plugin 已接好）
+（PDF 文字錨定已於 2026-11-30 修好；安裝檔已驗證；updater plugin 已接好；
+ODS 重複列/欄已可編輯）
 
 ## 環境需求
 
