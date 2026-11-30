@@ -4,7 +4,7 @@
 - 專案根目錄：`M:\dev\projects\DocReader-Editor`
 - 遠端：`https://github.com/ykcnet/docreader-editor`（公開，分支 `main`）
 - 版本：`0.1.3`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.3`）
-- 最新 commit：`05c7bdb`（工作區乾淨）
+- 最新 commit：`9d91390`（工作區乾淨）
 - 今日進度：PDF 文字錨定修正、安裝檔實機驗證、updater 接入與三次發版、
   ODS 重複列/欄可編輯、PDF 標註匯入／改色／批次改色、Markdown 四種檢視、
   WASM 併入建置、Android 正式簽章金鑰、版本顯示與雙平台更新提示
