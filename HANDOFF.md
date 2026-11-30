@@ -67,6 +67,7 @@
 | Android 標註匯入 | 新增 2、重複匯入不重複、重啟後仍在 | `and-129-import-result.png` |
 | Android 標註改色／改文字 | 綠→粉紅、錨定文字改為 EDITED_ANCHOR、重啟保留 | `and-137-color-changed.png`、`and-140-saved-text.png` |
 | Markdown 四種檢視 | 桌機並排／上下／預覽正常；上下模式捲動同步（雙平台）| `win-146-md-sync.png`、`and-150-md-sync.png` |
+| Android 批次改色 | 全選 13 個 → 套用 12 個（1 個同色免改）| `and-156-batch-applied.png` |
 | Windows NSIS 安裝檔 | 3.94 MB，腳本含 APP_ASSOCIATE | `docs/adr-0008-packaging.md` |
 | Windows 高 DPI | `PerMonitorV2`，控制項完整可見 | `docs/evidence/win-odp.png` |
 
@@ -127,10 +128,10 @@
    - 驗證：安裝舊版 → 按「檢查更新」應能下載並安裝（尚未實測）
 2. **正式簽章金鑰**：目前用 `tools/dev-keystore.jks`（密碼 `docreader`），
    上架前要換成正式金鑰並備份到 `M:\dev\shared\secrets`
-3. **（可選）批次改色**：列表加勾選，一次套用顏色；目前是單筆改色
 
 （PDF 文字錨定已於 2026-11-30 修好；安裝檔已驗證；updater plugin 已接好；
-ODS 重複列/欄已可編輯；PDF 標註匯入已實作並實機驗證）
+ODS 重複列/欄已可編輯；PDF 標註匯入／改色／編輯文字／批次改色已完成；
+Markdown 四種檢視已完成）
 
 ## 環境需求
 

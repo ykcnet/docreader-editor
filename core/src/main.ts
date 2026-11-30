@@ -159,6 +159,8 @@ let pptxOrder: number[] = [];
 /** PDF 標註 */
 let annotCtx: AnnotContext | null = null;
 let annotations: Annotation[] = [];
+/** 批次改色用：被勾選的螢光 id */
+const selectedAnnots = new Set<string>();
 let noteMode = false;
 let highlightMode = false;
 let annotColor: AnnotationColor = "yellow";
@@ -380,6 +382,7 @@ async function openPdf(file: {
 
     annotCtx = contextFor(file);
     annotations = await loadAnnotations(annotCtx);
+    selectedAnnots.clear();
     updateAnnotCount();
     setNoteMode(false);
     setHighlightMode(false);
@@ -641,11 +644,64 @@ function renderAnnotList(): void {
     host.textContent = "尚無標註";
     return;
   }
+
+  // 清掉已不存在的選取（刪除標註後不會留下幽靈 id）
+  const highlights = annotations.filter((a) => a.type === "highlight");
+  const alive = new Set(highlights.map((a) => a.id));
+  for (const id of [...selectedAnnots]) {
+    if (!alive.has(id)) selectedAnnots.delete(id);
+  }
+
   const frag = document.createDocumentFragment();
+
+  // 批次列：僅在有效果可言（有螢光）時出現
+  if (highlights.length) {
+    const bar = document.createElement("div");
+    bar.className = "annot-batch";
+
+    const label = document.createElement("span");
+    label.className = "annot-batch-label";
+    label.textContent = selectedAnnots.size
+      ? `已選 ${selectedAnnots.size} 個`
+      : "批次改色";
+    bar.appendChild(label);
+
+    for (const color of ANNOT_COLOR_ORDER) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `swatch ${color}`;
+      btn.dataset.act = "batch-color";
+      btn.dataset.color = color;
+      btn.title = `套用${color === "yellow" ? "黃色" : color === "green" ? "綠色" : "粉紅"}`;
+      btn.disabled = selectedAnnots.size === 0;
+      bar.appendChild(btn);
+    }
+
+    if (selectedAnnots.size) {
+      const all = document.createElement("button");
+      all.type = "button";
+      all.dataset.act = "batch-all";
+      all.textContent =
+        selectedAnnots.size === highlights.length ? "取消全選" : "全選";
+      bar.appendChild(all);
+    }
+
+    frag.appendChild(bar);
+  }
+
   for (const a of annotations) {
     const row = document.createElement("div");
     row.className = "annot-row";
     row.dataset.id = a.id;
+
+    if (a.type === "highlight") {
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.dataset.act = "select";
+      cb.checked = selectedAnnots.has(a.id);
+      cb.title = "選取以批次改色";
+      row.appendChild(cb);
+    }
 
     const tag = document.createElement("span");
     tag.className = "tag";
@@ -2024,12 +2080,55 @@ $("btn-annot-list").addEventListener("click", () => {
 
 $("annot-list").addEventListener("click", async (e) => {
   const target = e.target as HTMLElement;
+  const actEl = target.closest("[data-act]") as HTMLElement | null;
+  const act = actEl?.dataset.act;
+
+  // ---------- 批次列（不在列內）----------
+  if (act === "batch-color" && actEl) {
+    const color = actEl.dataset.color as AnnotationColor;
+    const pages = new Set<number>();
+    let changed = 0;
+    for (const a of annotations) {
+      if (a.type !== "highlight" || !selectedAnnots.has(a.id)) continue;
+      if (a.color === color) continue;
+      a.color = color;
+      pages.add(a.page);
+      changed++;
+    }
+    if (!changed) {
+      log("選取的標註已經是這個顏色");
+      return;
+    }
+    for (const page of pages) repaintPage(page);
+    updateAnnotCount();
+    await persistAnnotations();
+    log(`已套用顏色到 ${changed} 個標註`, "ok");
+    return;
+  }
+
+  if (act === "batch-all") {
+    const all = annotations.filter((a) => a.type === "highlight");
+    if (selectedAnnots.size === all.length) {
+      selectedAnnots.clear();
+    } else {
+      for (const h of all) selectedAnnots.add(h.id);
+    }
+    renderAnnotList();
+    return;
+  }
+
   const row = target.closest(".annot-row") as HTMLElement | null;
   if (!row?.dataset.id) return;
   const annot = annotations.find((a) => a.id === row.dataset.id);
   if (!annot) return;
 
-  const act = (target.closest("[data-act]") as HTMLElement | null)?.dataset.act;
+  if (act === "select" && annot.type === "highlight") {
+    const cb = actEl as HTMLInputElement;
+    if (cb.checked) selectedAnnots.add(annot.id);
+    else selectedAnnots.delete(annot.id);
+    renderAnnotList();
+    return;
+  }
 
   if (act === "color" && annot.type === "highlight") {
     annot.color = nextAnnotationColor(annot.color);

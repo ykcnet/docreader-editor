@@ -436,6 +436,70 @@ textarea {
   background: #262d37;
 }
 
+/* 批次改色列（吸頂，捲動列表時仍可見） */
+.annot-batch {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 8px;
+  margin-bottom: 4px;
+  background: #13161b;
+  border-bottom: 1px solid #262d36;
+}
+
+.annot-batch-label {
+  color: var(--muted);
+  font-size: 12px;
+  min-width: 64px;
+}
+
+.annot-batch .swatch {
+  width: 20px;
+  height: 20px;
+  min-height: 20px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid transparent;
+}
+
+.annot-batch .swatch.yellow {
+  background: #ffd23f;
+}
+
+.annot-batch .swatch.green {
+  background: #3ddc84;
+}
+
+.annot-batch .swatch.pink {
+  background: #ff6ba0;
+}
+
+.annot-batch .swatch:disabled {
+  opacity: 0.35;
+}
+
+.annot-batch button[data-act="batch-all"] {
+  padding: 2px 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  border-radius: 6px;
+  border: 1px solid #2b323c;
+  background: #1d222a;
+  color: var(--fg);
+}
+
+.annot-row input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  align-self: center;
+  accent-color: #4f8cff;
+}
+
 /* ---------- ODF（LibreOffice）唯讀 ---------- */
 
 .odf-view {
