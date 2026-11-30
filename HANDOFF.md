@@ -1,8 +1,10 @@
 # HANDOFF.md
 
-- 更新日期：2026-11-29
+- 更新日期：2026-11-30
 - 專案根目錄：`M:\dev\projects\DocReader-Editor`
-- 最新 commit：`1749f1f`（工作區乾淨）
+- 最新 commit：`39cd8d4`（工作區乾淨）
+- 今日進度：PDF 文字錨定修正、安裝檔實機驗證、updater 接入、
+  ODS 重複列/欄可編輯、PDF 標註匯入
 
 ## 目前狀態：階段 0–6 主體完成
 
@@ -98,11 +100,21 @@
 
 ## [待決] 下一步
 
-1. **更新伺服器**：把 `plugins.updater.endpoints` 換成真實 HTTPS 位址，
+1. **PDF 標註：單筆改色／改文字**（建議先做 A 案）
+   - 在 `renderAnnotList()` 每列加兩個小按鈕：`改色`（循環黃→綠→粉紅）、`編輯`
+   - 改色：更新 `a.color` → `persistAnnotations()` → `repaintPage(a.page)` → `updateAnnotCount()`
+   - 編輯文字：螢光沿用 `a.text`、備註沿用 `a.text`；可直接重用現有的
+     `annot-modal`（`openNoteModal`）但需區分「備註」與「螢光文字」
+   - 完成後照例在 Android 實機驗證（開 `sample-3pages.pdf`，13 個既有標註）
+   - 注意：`core/src/main.ts` 的 `renderAnnotList()` 與 `annot-modal` 是既有程式，
+     只加欄位不改原有行為
+2. **更新伺服器**：把 `plugins.updater.endpoints` 換成真實 HTTPS 位址，
    發布時開啟 `createUpdaterArtifacts` 並簽章（金鑰在 `M:\dev\shared\secrets`）
-2. PDF 標註：批次改色、編輯標註文字
-3. 正式簽章金鑰（目前用 `tools/dev-keystore.jks` 測試）
-4. （建議）把 `pnpm --dir core wasm` 併進 `beforeBuildCommand`，避免再出舊 WASM
+   - 需要你提供網址；`latest.json` 範例見 `docs/adr-0008-packaging.md`
+3. **正式簽章金鑰**：目前用 `tools/dev-keystore.jks`（密碼 `docreader`），
+   上架前要換成正式金鑰並備份到 `M:\dev\shared\secrets`
+4. **建置流程**：把 `pnpm --dir core wasm` 併進 `src-tauri/tauri.conf.json` 的
+   `beforeBuildCommand`（目前只有 `pnpm --dir core build`），避免帶舊 WASM 出門
 
 （PDF 文字錨定已於 2026-11-30 修好；安裝檔已驗證；updater plugin 已接好；
 ODS 重複列/欄已可編輯；PDF 標註匯入已實作並實機驗證）
