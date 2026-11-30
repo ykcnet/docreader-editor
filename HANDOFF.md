@@ -3,11 +3,11 @@
 - 更新日期：2026-11-30
 - 專案根目錄：`M:\dev\projects\DocReader-Editor`
 - 遠端：`https://github.com/ykcnet/docreader-editor`（公開，分支 `main`）
-- 版本：`0.1.2`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.2`）
-- 最新 commit：`5c7127f`（工作區乾淨）
-- 今日進度：PDF 文字錨定修正、安裝檔實機驗證、updater 接入與兩次發版、
+- 版本：`0.1.3`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.3`）
+- 最新 commit：`05c7bdb`（工作區乾淨）
+- 今日進度：PDF 文字錨定修正、安裝檔實機驗證、updater 接入與三次發版、
   ODS 重複列/欄可編輯、PDF 標註匯入／改色／批次改色、Markdown 四種檢視、
-  WASM 併入建置、Android 正式簽章金鑰、版本顯示與自動更新提示
+  WASM 併入建置、Android 正式簽章金鑰、版本顯示與雙平台更新提示
 
 ## 目前狀態：階段 0–6 主體完成
 
@@ -73,6 +73,8 @@
 | 版本顯示＋自動檢查 | 狀態列 `v0.1.1`、log 首行 `DocReader 0.1.1`；Android 隱藏更新鈕 | `win-160-log-open.png`、`and-165-app.png` |
 | 自動提示與更新 | 0.1.1 → 按鈕變「有新版本」→ 更新至 0.1.2 | `win-170-update-badge.png`、`win-172-updated.png` |
 | Android 0.1.2 | `versionName=0.1.2`、同金鑰覆蓋安裝、資料保留 | `and-173-release-012.png` |
+| Android 檢查更新 | 按鈕保留；按下後 log `目前是最新版本（v0.1.3）` | `and-174-update-check.png` |
+| Windows 0.1.2 → 0.1.3 | 顯示「有新版本」→ 更新後 `FileVersion=0.1.3` | `win-170-update-badge.png` |
 | 記錄面板預設關閉 | 啟動時收起，按「記錄」才展開 | 同上 |
 | 鍵盤遮擋 | 手機開鍵盤後文件可捲到底，最後一行在鍵盤上方 | `and-169-ime-scrolled.png` |
 | Windows NSIS 安裝檔 | 3.94 MB，腳本含 APP_ASSOCIATE | `docs/adr-0008-packaging.md` |
@@ -128,14 +130,14 @@
 ## [待決] 下一步
 
 1. **Windows Authenticode 憑證**（可選）：需購買憑證才能消除 SmartScreen 警告
-2. **下次發版**：改 `tauri.conf.json` / `Cargo.toml` / `core/package.json` 版本 →
-   `TAURI_SIGNING_PRIVATE_KEY=… pnpm tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'`
-   → 用 `.sig` 組 `latest.json` → 上傳 release
-3. **（可選）把 APK 也附到 GitHub release**，方便手機直接下載
+2. **下次發版**：改三個版本號 → `TAURI_SIGNING_PRIVATE_KEY=… pnpm tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'`
+   → 用 `.sig` 組 `latest.json` → 建 release 並上傳 exe／latest.json／sig／APK
+3. **Android「有新版本」實測**：目前只有「檢查更新→已最新」已驗證，
+   等下一次發版（0.1.4）時確認橘框提示與開瀏覽器下載
 
 （PDF 文字錨定已修好；ODS 重複列/欄可編輯；標註匯入／改色／編輯／批次改色完成；
-Markdown 四種檢視完成；updater 已完成 0.1.0→0.1.1、0.1.1→0.1.2 兩次驗證；
-Android 已改用正式金鑰並升到 0.1.2）
+Markdown 四種檢視完成；updater 已完成 0.1.0→0.1.1、0.1.1→0.1.2、0.1.2→0.1.3 驗證；
+Android 已用正式金鑰並支援更新提示）
 
 ## 環境需求
 

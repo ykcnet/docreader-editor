@@ -113,6 +113,20 @@ command 讀取命令列參數並自動開啟（已實作、已驗證）。
 
 > 這也確認「自動檢查只在啟動時做一次、不重複干擾」。
 
+### Android 的更新提示（0.1.3）
+
+Android 不能用 Tauri updater（APK 只能重新安裝），因此改為：
+
+1. 啟動 3 秒後抓 `api.github.com/repos/ykcnet/docreader-editor/releases/latest`
+2. 比對 `tag_name` 與 App 版本（`isNewerVersion`）
+3. 有新版：按鈕變「有新版本」，點擊用 `opener` 外掛開瀏覽器下載 APK
+4. 沒有新版：按鈕維持「檢查更新」，按下後 log 顯示`目前是最新版本（vX）`
+5. APK 會一併附在 GitHub release（`DocReader_x.y.z_arm64-release.apk`）
+
+實測（0.1.3）：Android 按「檢查更新」→ log `目前是最新版本（v0.1.3）`。
+「有新版本」在 Android 上要等下一個版本才會實際出現（同樣的比對邏輯已在
+Windows 驗過）。
+
 > 注意：GitHub 上最早的 0.1.0 安裝檔是「加入 updater 之前」建的，裡面沒有
 > 「檢查更新」按鈕；要測更新必須先裝有 updater 的版本。
 

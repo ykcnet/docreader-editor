@@ -2250,9 +2250,11 @@ $("btn-log").addEventListener("click", () => {
 
 // ---------- 更新檢查 ----------
 
-/** Android 沒有 updater（APK 走側載／商店），相關功能要避開 */
-function updaterAvailable(): boolean {
-  return isTauri() && !/Android/i.test(navigator.userAgent);
+/** App 目前版本（給更新比對用） */
+let appVersion = "dev";
+
+function isAndroidApp(): boolean {
+  return isTauri() && /Android/i.test(navigator.userAgent);
 }
 
 /** 版本號：狀態列顯示 + 啟動時寫一則 log */
@@ -2266,27 +2268,95 @@ async function showAppVersion(): Promise<void> {
       // 取不到就維持 dev，不影響其他功能
     }
   }
+  appVersion = version;
   const label = $("app-version");
   label.textContent = version === "dev" ? "dev" : `v${version}`;
   log(`DocReader ${version}`);
 }
 
+/** "0.1.3" > "0.1.2" 這類比較；非數字段落視為 0 */
+function isNewerVersion(remote: string, current: string): boolean {
+  const parse = (v: string): number[] =>
+    v
+      .replace(/^v/i, "")
+      .split(/[.+-]/)
+      .map((x) => Number.parseInt(x, 10) || 0);
+  const a = parse(remote);
+  const b = parse(current);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const x = a[i] ?? 0;
+    const y = b[i] ?? 0;
+    if (x !== y) return x > y;
+  }
+  return false;
+}
+
+interface AndroidUpdate {
+  version: string;
+  url: string;
+}
+
+let androidUpdate: AndroidUpdate | null = null;
+
+/**
+ * Android：抓 GitHub 最新 release 比版本。
+ * 無法自動安裝，只提供 APK 下載連結（由系統瀏覽器開）。
+ */
+async function checkAndroidUpdate(): Promise<AndroidUpdate | null> {
+  const res = await fetch(
+    "https://api.github.com/repos/ykcnet/docreader-editor/releases/latest",
+    { headers: { Accept: "application/vnd.github+json" } },
+  );
+  if (!res.ok) return null;
+  const data = (await res.json()) as {
+    tag_name?: string;
+    html_url?: string;
+    assets?: { name: string; browser_download_url: string }[];
+  };
+  const version = (data.tag_name ?? "").replace(/^v/i, "");
+  if (!version || !isNewerVersion(version, appVersion)) return null;
+  const apk = data.assets?.find((a) => /\.apk$/i.test(a.name));
+  return {
+    version,
+    url:
+      apk?.browser_download_url ??
+      data.html_url ??
+      "https://github.com/ykcnet/docreader-editor/releases",
+  };
+}
+
+function markUpdateBadge(version: string): void {
+  const btn = $<HTMLButtonElement>("btn-update");
+  btn.classList.add("has-update");
+  btn.textContent = "有新版本";
+  log(`有新版本 ${version}，按「有新版本」可下載`, "ok");
+}
+
 /** 啟動後背景檢查一次；有新版只改按鈕，不打擾使用者 */
 function initAutoUpdateCheck(): void {
-  if (!updaterAvailable()) {
-    // Android／瀏覽器沒有 updater，直接隱藏按鈕避免誤按
+  if (!isTauri()) {
     $("btn-update").hidden = true;
     return;
   }
+
+  if (isAndroidApp()) {
+    window.setTimeout(async () => {
+      try {
+        androidUpdate = await checkAndroidUpdate();
+        if (androidUpdate) markUpdateBadge(androidUpdate.version);
+      } catch {
+        // 離線或 API 暫時不可用：靜默
+      }
+    }, 3000);
+    return;
+  }
+
   window.setTimeout(async () => {
     try {
       const { check } = await import("@tauri-apps/plugin-updater");
       const update = await check();
       if (!update) return;
-      const btn = $<HTMLButtonElement>("btn-update");
-      btn.classList.add("has-update");
-      btn.textContent = "有新版本";
-      log(`有新版本 ${update.version}，按「有新版本」可下載`, "ok");
+      markUpdateBadge(update.version);
     } catch {
       // 離線或端點暫時不可用：靜默，不要干擾閱讀
     }
@@ -2294,10 +2364,39 @@ function initAutoUpdateCheck(): void {
 }
 
 $("btn-update").addEventListener("click", async () => {
-  if (!("__TAURI_INTERNALS__" in window)) {
+  if (!isTauri()) {
     log("瀏覽器模式不支援更新檢查", "err");
     return;
   }
+
+  // Android：只能開瀏覽器下載 APK
+  if (isAndroidApp()) {
+    if (androidUpdate) {
+      try {
+        const { openUrl } = await import("@tauri-apps/plugin-opener");
+        await openUrl(androidUpdate.url);
+      } catch (e) {
+        log(`無法開啟下載頁：${String(e)}`, "err");
+      }
+      return;
+    }
+    try {
+      log("檢查更新中…");
+      androidUpdate = await checkAndroidUpdate();
+      if (!androidUpdate) {
+        const btn = $<HTMLButtonElement>("btn-update");
+        btn.classList.remove("has-update");
+        btn.textContent = "檢查更新";
+        log(`目前是最新版本（v${appVersion}）`, "ok");
+        return;
+      }
+      markUpdateBadge(androidUpdate.version);
+    } catch (e) {
+      log(`更新檢查失敗：${String(e)}`, "err");
+    }
+    return;
+  }
+
   try {
     const { check } = await import("@tauri-apps/plugin-updater");
     log("檢查更新中…");
@@ -2306,7 +2405,7 @@ $("btn-update").addEventListener("click", async () => {
       const btn = $<HTMLButtonElement>("btn-update");
       btn.classList.remove("has-update");
       btn.textContent = "檢查更新";
-      log("目前是最新版本", "ok");
+      log(`目前是最新版本（v${appVersion}）`, "ok");
       return;
     }
     log(`發現新版本 ${update.version}：${update.body ?? ""}`, "ok");
