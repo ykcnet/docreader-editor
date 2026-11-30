@@ -3,8 +3,8 @@
 - 更新日期：2026-11-30
 - 專案根目錄：`M:\dev\projects\DocReader-Editor`
 - 遠端：`https://github.com/ykcnet/docreader-editor`（公開，分支 `main`）
-- 版本：`0.1.3`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.3`）
-- 最新 commit：`9d91390`（工作區乾淨）
+- 版本：`0.1.4`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.4`）
+- 最新 commit：`def7751`（工作區乾淨）
 - 今日進度：PDF 文字錨定修正、安裝檔實機驗證、updater 接入與三次發版、
   ODS 重複列/欄可編輯、PDF 標註匯入／改色／批次改色、Markdown 四種檢視、
   WASM 併入建置、Android 正式簽章金鑰、版本顯示與雙平台更新提示
@@ -76,6 +76,9 @@
 | Android 0.1.2 | `versionName=0.1.2`、同金鑰覆蓋安裝、資料保留 | `and-173-release-012.png` |
 | Android 檢查更新 | 按鈕保留；按下後 log `目前是最新版本（v0.1.3）` | `and-174-update-check.png` |
 | Windows 0.1.2 → 0.1.3 | 顯示「有新版本」→ 更新後 `FileVersion=0.1.3` | `win-170-update-badge.png` |
+| Android 有新版本 | 0.1.3 啟動後顯示橘框「有新版本」（0.1.4 已發布）| `and-182-badge.png` |
+| Windows 0.1.4 安裝 | 靜默安裝 exit 0，`FileVersion=0.1.4` | — |
+| Android 0.1.4 | `versionName=0.1.4`，同金鑰覆蓋 | — |
 | 記錄面板預設關閉 | 啟動時收起，按「記錄」才展開 | 同上 |
 | 鍵盤遮擋 | 手機開鍵盤後文件可捲到底，最後一行在鍵盤上方 | `and-169-ime-scrolled.png` |
 | Windows NSIS 安裝檔 | 3.94 MB，腳本含 APP_ASSOCIATE | `docs/adr-0008-packaging.md` |
@@ -130,13 +133,12 @@
 
 ## [待決] 下一步
 
-1. **Android 實機驗證 `.doc` 唯讀**（APK 已打包；當時 `adb shell input` 被
-   HyperOS `INJECT_EVENTS` 擋住）：開「下載」裡的 `.doc`，確認段落顯示、
+1. **Android 實機驗證 `.doc` 唯讀**（0.1.4 已含此功能；當時 `adb shell input`
+   被 HyperOS `INJECT_EVENTS` 擋住）：開「下載」裡的 `.doc`，確認段落顯示、
    `存檔／另存` 停用、66 MB 檔不卡
 2. **Windows Authenticode 憑證**（可選）：需購買憑證才能消除 SmartScreen 警告
-3. **下次發版（0.1.4）**：把 `.doc` 唯讀帶出去
-   - 改三個版本號 → `TAURI_SIGNING_PRIVATE_KEY=… pnpm tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'`
-   - 用 `.sig` 組 `latest.json` → 建 release 並上傳 exe／latest.json／sig／APK
+3. **下次發版**：改三個版本號 → `TAURI_SIGNING_PRIVATE_KEY=… pnpm tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'`
+   → 用 `.sig` 組 `latest.json` → 建 release 並上傳 exe／latest.json／sig／APK
 
 （PDF 文字錨定已修好；ODS 重複列/欄可編輯；標註匯入／改色／編輯／批次改色完成；
 Markdown 四種檢視完成；updater 已完成 0.1.0→0.1.1、0.1.1→0.1.2、0.1.2→0.1.3 驗證；
