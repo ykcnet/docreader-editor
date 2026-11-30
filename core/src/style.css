@@ -769,6 +769,15 @@ textarea {
   border-color: #3d4757;
 }
 
+/* 舊版 .doc 唯讀：不要讓它看起來可以點擊編輯 */
+.docx-item.readonly {
+  cursor: default;
+}
+
+.docx-item.readonly:hover {
+  border-color: var(--border);
+}
+
 .docx-item.editing {
   border-color: var(--accent);
   background: #1b2029;

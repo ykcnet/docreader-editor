@@ -20,6 +20,7 @@
 | MD | ✅ 即時預覽（編輯／預覽／上下／並排）| ✅ | 雙平台 |
 | PDF | ✅ 文字層＋搜尋＋縮放 | 螢光／備註（sidecar，不改原檔）| 雙平台 |
 | DOCX | ✅ 段落 | ✅ 段落就地替換 | 雙平台（Word 開啟無修復）|
+| DOC（舊版）| ✅ 段落（**唯讀**）| —（不支援，避免破壞原檔）| Windows（Android 待實機確認）|
 | ODT | ✅ 段落／標題 | ✅ 段落替換 | Android |
 | ODS | ✅ 工作表／表格 | ✅ 儲存格（含重複列/欄）| Android |
 | ODP | ✅ 投影片文字 | ✅ 文字片段 | Android |
@@ -129,11 +130,13 @@
 
 ## [待決] 下一步
 
-1. **Windows Authenticode 憑證**（可選）：需購買憑證才能消除 SmartScreen 警告
-2. **下次發版**：改三個版本號 → `TAURI_SIGNING_PRIVATE_KEY=… pnpm tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'`
-   → 用 `.sig` 組 `latest.json` → 建 release 並上傳 exe／latest.json／sig／APK
-3. **Android「有新版本」實測**：目前只有「檢查更新→已最新」已驗證，
-   等下一次發版（0.1.4）時確認橘框提示與開瀏覽器下載
+1. **Android 實機驗證 `.doc` 唯讀**（APK 已打包；當時 `adb shell input` 被
+   HyperOS `INJECT_EVENTS` 擋住）：開「下載」裡的 `.doc`，確認段落顯示、
+   `存檔／另存` 停用、66 MB 檔不卡
+2. **Windows Authenticode 憑證**（可選）：需購買憑證才能消除 SmartScreen 警告
+3. **下次發版（0.1.4）**：把 `.doc` 唯讀帶出去
+   - 改三個版本號 → `TAURI_SIGNING_PRIVATE_KEY=… pnpm tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'`
+   - 用 `.sig` 組 `latest.json` → 建 release 並上傳 exe／latest.json／sig／APK
 
 （PDF 文字錨定已修好；ODS 重複列/欄可編輯；標註匯入／改色／編輯／批次改色完成；
 Markdown 四種檢視完成；updater 已完成 0.1.0→0.1.1、0.1.1→0.1.2、0.1.2→0.1.3 驗證；

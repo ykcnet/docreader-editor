@@ -44,7 +44,24 @@ export interface FileGateway {
 const DOC_FILTERS = [
   {
     name: "文件",
-    extensions: ["txt", "md", "markdown", "text", "log", "csv", "pdf"],
+    extensions: [
+      "txt",
+      "md",
+      "markdown",
+      "text",
+      "log",
+      "csv",
+      "pdf",
+      "docx",
+      "doc",
+      "xlsx",
+      "xls",
+      "pptx",
+      "ppt",
+      "odt",
+      "ods",
+      "odp",
+    ],
   },
 ];
 

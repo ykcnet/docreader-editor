@@ -15,6 +15,7 @@ import initMdrender, {
   version as mdrenderVersion,
 } from "../pkg/mdrender/mdrender";
 import initDocx, {
+  doc_paragraphs_js,
   list_paragraphs,
   replace_paragraph_text,
   version as docxVersion,
@@ -56,7 +57,7 @@ import {
 } from "./annotations/annotations";
 import type { PdfMode, PdfViewer } from "./viewers/pdf";
 
-type DocKind = "txt" | "md" | "pdf" | "docx" | "odf" | "xlsx" | "pptx";
+type DocKind = "txt" | "md" | "pdf" | "docx" | "doc" | "odf" | "xlsx" | "pptx";
 type ViewMode = "edit" | "preview" | "split" | "side";
 
 interface DocxParagraph {
@@ -67,6 +68,9 @@ interface DocxParagraph {
 
 /** PDF 超過這個大小就先提醒使用者 */
 const LARGE_PDF_BYTES = 100 * 1024 * 1024;
+
+/** 純文字超過這個大小就先提醒（避免一次解碼／排版造成卡頓） */
+const LARGE_TEXT_BYTES = 20 * 1024 * 1024;
 
 interface DocState {
   path: string | null;
@@ -186,6 +190,7 @@ function fmtSize(n: number): string {
 function detectKind(name: string): DocKind {
   if (/\.pdf$/i.test(name)) return "pdf";
   if (/\.docx$/i.test(name)) return "docx";
+  if (/\.doc$/i.test(name)) return "doc";
   if (/\.pptx$/i.test(name)) return "pptx";
   if (/\.(xlsx|xlsm)$/i.test(name)) return "xlsx";
   if (/\.(odt|ott|ods|ots|odp|otp)$/i.test(name)) return "odf";
@@ -197,17 +202,19 @@ function refreshInfo(): void {
   const label =
     state.kind === "pdf"
       ? "PDF"
-      : state.kind === "docx"
-        ? "Word 文件"
-        : state.kind === "odf"
-          ? "LibreOffice"
-          : state.kind === "xlsx"
-            ? "Excel"
-            : state.kind === "pptx"
-              ? "PowerPoint"
-              : state.kind === "md"
-                ? "Markdown"
-                : "純文字";
+      : state.kind === "doc"
+        ? "Word 舊版（唯讀）"
+        : state.kind === "docx"
+          ? "Word 文件"
+          : state.kind === "odf"
+            ? "LibreOffice"
+            : state.kind === "xlsx"
+              ? "Excel"
+              : state.kind === "pptx"
+                ? "PowerPoint"
+                : state.kind === "md"
+                  ? "Markdown"
+                  : "純文字";
   const plain = state.kind === "txt" || state.kind === "md";
   $("info-name").textContent = state.name || "尚未開啟檔案";
   $("info-kind").textContent = state.name ? label : "";
@@ -217,7 +224,7 @@ function refreshInfo(): void {
       : `${state.encoding}${state.bom ? " (BOM)" : ""}`;
   $("info-eol").textContent = state.name && plain ? state.eol : "";
   const extra =
-    state.kind === "docx" && docxParagraphs.length
+    (state.kind === "docx" || state.kind === "doc") && docxParagraphs.length
       ? ` · ${docxParagraphs.length} 段`
       : "";
   $("info-size").textContent = state.name
@@ -227,11 +234,12 @@ function refreshInfo(): void {
   btnSave.disabled =
     !state.name ||
     state.kind === "pdf" ||
+    state.kind === "doc" ||
     (state.kind === "odf" &&
       paragraphDocKind !== "odt" &&
       slideKind !== "odp" &&
       !(sheetFormat === "ods" && xlsxSheets.length > 0));
-  btnSaveAs.disabled = !state.name;
+  btnSaveAs.disabled = !state.name || state.kind === "doc";
   document.title = `${state.dirty ? "*" : ""}${state.name || "DocReader Editor"}`;
 }
 
@@ -407,16 +415,21 @@ async function openPdf(file: {
 // ---------- DOCX ----------
 
 function renderDocxList(editing: number | null = null): void {
+  const readOnly = state.kind === "doc";
   const hint = document.createElement("div");
   hint.className = "docx-hint";
-  hint.textContent = `共 ${docxParagraphs.length} 段；點段落即可編輯，套用後要記得存檔。`;
+  hint.textContent = readOnly
+    ? `共 ${docxParagraphs.length} 段（舊版 .doc，唯讀；表格內容以 Tab 分隔）`
+    : `共 ${docxParagraphs.length} 段；點段落即可編輯，套用後要記得存檔。`;
 
   const frag = document.createDocumentFragment();
   frag.appendChild(hint);
 
   for (const p of docxParagraphs) {
     const item = document.createElement("div");
-    item.className = `docx-item${editing === p.index ? " editing" : ""}`;
+    item.className = `docx-item${editing === p.index ? " editing" : ""}${
+      readOnly ? " readonly" : ""
+    }`;
     item.dataset.index = String(p.index);
 
     const idx = document.createElement("span");
@@ -424,7 +437,7 @@ function renderDocxList(editing: number | null = null): void {
     idx.textContent = String(p.index + 1);
     item.appendChild(idx);
 
-    if (editing === p.index) {
+    if (!readOnly && editing === p.index) {
       const ta = document.createElement("textarea");
       ta.className = "docx-input";
       ta.value = p.text;
@@ -493,6 +506,37 @@ async function openDocx(file: {
     );
   } catch (e) {
     log(`DOCX 開啟失敗：${String(e)}`, "err");
+  }
+}
+
+async function openDoc(file: {
+  path: string;
+  name: string;
+  bytes: Uint8Array;
+}): Promise<void> {
+  try {
+    const list = doc_paragraphs_js(file.bytes) as DocxParagraph[];
+    docxBytes = null;
+    docxParagraphs = list.map((p) => ({
+      index: p.index,
+      text: p.text,
+      original: p.text,
+    }));
+    state.path = file.path || null;
+    state.name = file.name;
+    state.size = file.bytes.length;
+    state.dirty = false;
+    setKind("doc", "docx");
+    renderDocxList();
+    refreshInfo();
+    log(
+      `開啟 ${file.name} — ${fmtSize(file.bytes.length)}，共 ${list.length} 段` +
+        `（舊版 .doc，唯讀）`,
+      "ok",
+    );
+  } catch (e) {
+    log(`舊版 Word 開啟失敗：${String(e)}`, "err");
+    document.body.classList.remove("log-hidden");
   }
 }
 
@@ -577,6 +621,8 @@ async function saveDocx(forceAs: boolean): Promise<void> {
 }
 
 docxView.addEventListener("click", (e) => {
+  // 舊版 .doc 唯讀：不進入編輯
+  if (state.kind === "doc") return;
   const target = e.target as HTMLElement;
   const item = target.closest(".docx-item") as HTMLElement | null;
   if (!item) return;
@@ -1506,13 +1552,56 @@ async function openFile(): Promise<void> {
   }
 }
 
+/** OLE2 複合檔標頭（舊版 .doc／.xls／.ppt 都是這種容器） */
+function hasOleMagic(bytes: Uint8Array): boolean {
+  return (
+    bytes.length >= 8 &&
+    bytes[0] === 0xd0 &&
+    bytes[1] === 0xcf &&
+    bytes[2] === 0x11 &&
+    bytes[3] === 0xe0 &&
+    bytes[4] === 0xa1 &&
+    bytes[5] === 0xb1 &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0xe1
+  );
+}
+
 /** 依副檔名分派給對應的檢視器 */
 async function handleOpenedFile(file: {
   path: string;
   name: string;
   bytes: Uint8Array;
 }): Promise<void> {
+  // 舊版 Excel／PowerPoint 尚未支援，明確拒絕（不要當純文字解碼）
+  if (/\.(xls|ppt)$/i.test(file.name)) {
+    log(
+      `不支援舊版 Office 檔案：${file.name}\n` +
+        `請先用 Excel／PowerPoint 另存為 .xlsx／.pptx 再開啟。`,
+      "err",
+    );
+    document.body.classList.remove("log-hidden");
+    return;
+  }
+
   const kind = detectKind(file.name);
+
+  // .doc 唯讀；若 .docx 其實是 OLE（改過副檔名）也走 .doc 讀取
+  if (kind === "doc" || (kind === "docx" && hasOleMagic(file.bytes))) {
+    await openDoc(file);
+    return;
+  }
+
+  if (hasOleMagic(file.bytes)) {
+    log(
+      `不支援這個舊版 Office 檔案：${file.name}\n` +
+        `目前只支援舊版 Word（.doc）唯讀。`,
+      "err",
+    );
+    document.body.classList.remove("log-hidden");
+    return;
+  }
+
   if (kind === "pdf") {
     await openPdf(file);
     return;
@@ -1532,6 +1621,17 @@ async function handleOpenedFile(file: {
   if (kind === "pptx") {
     await openPptx(file);
     return;
+  }
+
+  if (file.bytes.length >= LARGE_TEXT_BYTES) {
+    const mb = (file.bytes.length / 1024 / 1024).toFixed(0);
+    const ok = await confirmOpen(
+      `這個文字檔有 ${mb} MB，解碼與顯示可能造成卡頓。要繼續嗎？`,
+    );
+    if (!ok) {
+      log(`已取消開啟 ${file.name}（${mb} MB）`);
+      return;
+    }
   }
 
   const result = detect_and_decode(file.bytes);
@@ -1554,7 +1654,7 @@ async function handleOpenedFile(file: {
 }
 
 async function saveFile(forceAs: boolean): Promise<void> {
-  if (!state.name || state.kind === "pdf") return;
+  if (!state.name || state.kind === "pdf" || state.kind === "doc") return;
   if (
     state.kind === "odf" &&
     paragraphDocKind !== "odt" &&

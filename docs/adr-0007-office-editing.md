@@ -79,6 +79,29 @@ ODT 因而落到「純文字存檔」分支，用空的 textarea 內容編碼後
 證據：`docs/evidence/sample-xlsx-edited.xlsx`、`sample-odt-edited.odt`、
 `sample-pptx-edited.pptx`、`odp-verify-edited.odt`、`and-75-odp-open.png`
 
+## 補充（2026-11-30 晚）：舊版 Word（.doc）唯讀
+
+原本 `.doc` 會被當成純文字解碼 → 中文亂碼，大檔（66.9 MB）還會卡死。
+現在改為：
+
+- 以 OLE2 標頭（`D0 CF 11 E0…`）或 `.doc` 副檔名辨識
+- 用 `cfb` 讀 `WordDocument` 串流 → FIB → piece table（CLX）→ UTF-16／8-bit 文字
+- 只顯示段落（唯讀）：不進入編輯、`存檔／另存` 停用
+- `.xls`／`.ppt` 仍明確拒絕（未支援），不會再當純文字
+
+限制：表格只能以 Tab 呈現（列界線可能黏在一起）、加密文件與 Word 6/95 不支援。
+
+驗證（Windows，使用者手機上的真實檔案）：
+
+| 檔案 | 結果 |
+|---|---|
+| `114…賽程.doc`（193 KB）| 493 段、中文正常（`win-179`）|
+| `115年度…訓練中心.doc`（66.9 MB）| 264 段、約 1 秒完成（`win-180`）|
+| `sample.docx` 回歸 | 仍可讀、可編輯（`win-181`）|
+
+Android 已打包同版本 APK，但當下 `adb shell input` 被 HyperOS 的
+`INJECT_EVENTS` 限制擋住，未能自動操作驗證。
+
 ## 已知限制
 
 - XLSX：不保留公式（寫入值即覆蓋）、合併儲存格讀取會展開、圖表/樞紐不顯示

@@ -308,11 +308,185 @@ fn rebuild_zip(docx: &[u8], document_xml: &str) -> Result<Vec<u8>, String> {
     Ok(out.into_inner())
 }
 
+// ---------- 舊版 Word（.doc，Word 97-2003）唯讀 ----------
+
+fn doc_u16(b: &[u8], o: usize) -> u16 {
+    u16::from_le_bytes([b[o], b[o + 1]])
+}
+
+fn doc_u32(b: &[u8], o: usize) -> u32 {
+    u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
+}
+
+fn doc_read_stream(cf: &mut cfb::CompoundFile<Cursor<&[u8]>>, name: &str) -> Option<Vec<u8>> {
+    let mut s = cf.open_stream(name).ok()?;
+    let mut buf = Vec::new();
+    s.read_to_end(&mut buf).ok()?;
+    Some(buf)
+}
+
+fn doc_push_char(out: &mut String, c: u32) {
+    match c {
+        // 段落、換行、分頁
+        0x0D | 0x0B | 0x0C => out.push('\n'),
+        // 儲存格／列結尾（表格只能以 Tab 表示）
+        0x07 => out.push('\t'),
+        0x1E => out.push('-'),
+        // 其他 C0 控制字元（功能變數、圖片錨點等）一律丟棄
+        0x00..=0x1F => {}
+        _ => {
+            if let Some(ch) = char::from_u32(c) {
+                out.push(ch);
+            }
+        }
+    }
+}
+
+/// 取出 Word 97-2003（.doc）的純文字。
+///
+/// 做法：OLE 複合檔 → `WordDocument` 串流 → FIB → piece table（CLX）
+/// → 依 CP 範圍讀 UTF-16LE 或 8-bit 片段。
+/// 只取文字，不處理圖片、樣式、表格結構（儲存格以 Tab 分隔）。
+fn doc_text(doc: &[u8]) -> Result<String, String> {
+    let cursor = Cursor::new(doc);
+    let mut cf = cfb::CompoundFile::open(cursor).map_err(|e| format!("不是 OLE 檔：{e}"))?;
+
+    let wd = doc_read_stream(&mut cf, "WordDocument").ok_or("找不到 WordDocument 串流")?;
+    if wd.len() < 0x40 {
+        return Err("WordDocument 串流太小".into());
+    }
+    let ident = doc_u16(&wd, 0);
+    if ident != 0xA5EC {
+        return Err(format!(
+            "wIdent={ident:#06x}：不是 Word 97-2003 格式（可能是 Word 6/95）"
+        ));
+    }
+    let flags = doc_u16(&wd, 0x0A);
+    if flags & 0x0100 != 0 {
+        return Err("文件有密碼保護，無法讀取".into());
+    }
+    let table_name = if flags & 0x0200 != 0 { "1Table" } else { "0Table" };
+    let table = doc_read_stream(&mut cf, table_name).ok_or("找不到 table 串流")?;
+
+    // FIB 尾端：FibBase(32) + csw + rgW97 + cslw + rgLw97 + cbRgFcLcb + rgFcLcb
+    let csw = doc_u16(&wd, 0x20) as usize;
+    let mut p = 0x22 + csw * 2;
+    let cslw = doc_u16(&wd, p) as usize;
+    p += 2 + cslw * 4;
+    let cb_rg = doc_u16(&wd, p) as usize;
+    let rg = p + 2;
+    let idx = 33usize; // fcClx
+    if cb_rg <= idx {
+        return Err(format!("FIB 的 rgFcLcb 太小（{cb_rg}）"));
+    }
+    let fc_clx = doc_u32(&wd, rg + idx * 8) as usize;
+    let lcb_clx = doc_u32(&wd, rg + idx * 8 + 4) as usize;
+    if fc_clx + lcb_clx > table.len() {
+        return Err("CLX 超出 table 串流".into());
+    }
+    let clx = &table[fc_clx..fc_clx + lcb_clx];
+
+    // CLX：Prc(0x01)… 之後接 Pcdt(0x02)
+    let mut i = 0usize;
+    let mut plc: Option<&[u8]> = None;
+    while i < clx.len() {
+        match clx[i] {
+            0x01 => {
+                if i + 3 > clx.len() {
+                    break;
+                }
+                i += 3 + doc_u16(clx, i + 1) as usize;
+            }
+            0x02 => {
+                if i + 5 > clx.len() {
+                    break;
+                }
+                let lcb = doc_u32(clx, i + 1) as usize;
+                if i + 5 + lcb > clx.len() {
+                    break;
+                }
+                plc = Some(&clx[i + 5..i + 5 + lcb]);
+                break;
+            }
+            _ => break,
+        }
+    }
+    let plc = plc.ok_or("找不到 piece table")?;
+    if plc.len() < 4 {
+        return Err("piece table 太小".into());
+    }
+    let n = (plc.len() - 4) / 12;
+    let cps: Vec<usize> = (0..=n).map(|k| doc_u32(plc, k * 4) as usize).collect();
+    let pcd_base = (n + 1) * 4;
+
+    let mut out = String::new();
+    for k in 0..n {
+        let len_chars = cps[k + 1].saturating_sub(cps[k]);
+        if len_chars == 0 {
+            continue;
+        }
+        let pcd = pcd_base + k * 8;
+        if pcd + 8 > plc.len() {
+            break;
+        }
+        let fc_raw = doc_u32(plc, pcd + 2);
+        let compressed = fc_raw & 0x4000_0000 != 0;
+        let fc = (fc_raw & 0x3FFF_FFFF) as usize;
+
+        if compressed {
+            let off = fc / 2;
+            let end = off + len_chars;
+            if end > wd.len() {
+                continue;
+            }
+            for &b in &wd[off..end] {
+                doc_push_char(&mut out, b as u32);
+            }
+        } else {
+            let off = fc;
+            let end = off + len_chars * 2;
+            if end > wd.len() {
+                continue;
+            }
+            let mut j = off;
+            while j + 1 < end {
+                doc_push_char(&mut out, doc_u16(&wd, j) as u32);
+                j += 2;
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// 讀取舊版 Word（.doc）並切成段落（唯讀）。
+pub fn doc_paragraphs(doc: &[u8]) -> Result<Vec<Paragraph>, String> {
+    let text = doc_text(doc)?;
+    let mut list: Vec<Paragraph> = text
+        .split('\n')
+        .map(|line| line.trim_end_matches('\r').to_string())
+        .map(|text| Paragraph { index: 0, text })
+        .collect();
+    // 去掉尾端空白段
+    while matches!(list.last(), Some(p) if p.text.trim().is_empty()) {
+        list.pop();
+    }
+    for (i, p) in list.iter_mut().enumerate() {
+        p.index = i as u32;
+    }
+    Ok(list)
+}
+
 // ---------- WASM ----------
 
 #[wasm_bindgen]
 pub fn list_paragraphs(bytes: &[u8]) -> Result<JsValue, JsValue> {
     let list = paragraphs(bytes).map_err(|e| JsValue::from_str(&e))?;
+    serde_wasm_bindgen::to_value(&list).map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+#[wasm_bindgen]
+pub fn doc_paragraphs_js(bytes: &[u8]) -> Result<JsValue, JsValue> {
+    let list = doc_paragraphs(bytes).map_err(|e| JsValue::from_str(&e))?;
     serde_wasm_bindgen::to_value(&list).map_err(|e| JsValue::from_str(&e.to_string()))
 }
 
