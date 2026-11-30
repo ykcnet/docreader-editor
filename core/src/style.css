@@ -98,10 +98,11 @@ button:disabled {
 }
 
 .infobar {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   gap: 14px;
-  padding: 6px 12px;
+  padding: 6px 72px 6px 12px;
   font-size: 12px;
   color: var(--muted);
   background: #17191e;
@@ -114,9 +115,11 @@ button:disabled {
   color: var(--danger);
 }
 
-/* 版本號固定在資訊列最右側 */
+/* 版本號固定在資訊列右上，不佔用換行空間 */
 .app-version {
-  margin-left: auto;
+  position: absolute;
+  right: 12px;
+  top: 6px;
   color: #6f7783;
   font-variant-numeric: tabular-nums;
 }

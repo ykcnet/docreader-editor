@@ -72,6 +72,7 @@
 | Android 批次改色 | 全選 13 個 → 套用 12 個（1 個同色免改）| `and-156-batch-applied.png` |
 | 版本顯示＋自動檢查 | 狀態列 `v0.1.1`、log 首行 `DocReader 0.1.1`；Android 隱藏更新鈕 | `win-160-log-open.png`、`and-165-app.png` |
 | 記錄面板預設關閉 | 啟動時收起，按「記錄」才展開 | 同上 |
+| 鍵盤遮擋 | 手機開鍵盤後文件可捲到底，最後一行在鍵盤上方 | `and-169-ime-scrolled.png` |
 | Windows NSIS 安裝檔 | 3.94 MB，腳本含 APP_ASSOCIATE | `docs/adr-0008-packaging.md` |
 | Windows 高 DPI | `PerMonitorV2`，控制項完整可見 | `docs/evidence/win-odp.png` |
 
