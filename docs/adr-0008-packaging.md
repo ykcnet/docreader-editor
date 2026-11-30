@@ -67,8 +67,14 @@ command 讀取命令列參數並自動開啟（已實作、已驗證）。
 
 ## 五、Tauri updater
 
-**已接好 plugin 與 UI，尚未有更新伺服器**（`plugins.updater.endpoints` 目前是
-`https://example.invalid/...` 佔位）。
+**已接好 plugin、UI 與端點**，原始碼託管在
+`https://github.com/ykcnet/docreader-editor`（公開），
+`plugins.updater.endpoints` 指向
+`https://github.com/ykcnet/docreader-editor/releases/latest/download/latest.json`。
+
+> 用 GitHub Releases 的 `releases/latest/download/...` 好處是**網址固定**：
+> 每次發版只要把 `latest.json` 與安裝檔換成新版本，App 端不用改設定。
+> 私有 repo 的資產需要登入，updater 抓不到，所以這個 repo 必須公開。
 
 已完成：
 
@@ -78,14 +84,14 @@ command 讀取命令列參數並自動開啟（已實作、已驗證）。
 | pubkey | 已寫入 `tauri.conf.json` 的 `plugins.updater.pubkey` |
 | 前端 | 工具列「檢查更新」按鈕：`check()` → 有新版跳確認 → `downloadAndInstall()` |
 | 權限 | `updater:default` |
-| 實測 | 無伺服器時顯示「更新檢查失敗：error sending request…」，不崩潰 |
+| 端點 | GitHub Releases（`releases/latest/download/latest.json`）|
+| 實測 | 未發 release 前按檢查更新會顯示下載失敗，不崩潰 |
 
 發布更新時要做的事：
 
-1. 把 `plugins.updater.endpoints` 改成真實的 HTTPS 位址
-2. 打包時加 `bundle.createUpdaterArtifacts: true`，並設定環境變數
+1. `bundle.createUpdaterArtifacts` 改成 `true`，並設定環境變數
    `TAURI_SIGNING_PRIVATE_KEY=<私鑰路徑>`（本金鑰無密碼）
-3. 產出物旁會多一個 `.sig`，內容填進 `latest.json`：
+2. 產出物旁會多一個 `.sig`，內容填進 `latest.json`：
 
 ```json
 {
@@ -101,11 +107,26 @@ command 讀取命令列參數並自動開啟（已實作、已驗證）。
 }
 ```
 
-4. 把 `latest.json` 與安裝檔上傳到該位址
+4. 把 `latest.json` 與安裝檔上傳到該 release（GitHub Releases 資產）
 
 > 注意：`createUpdaterArtifacts: true` 後，**每次建置都需要簽章金鑰**，
 > 所以目前保持關閉，只在正式發布時開啟。
 > 若私鑰遺失，已安裝的版本將無法再接受更新。
+
+### 發版流程（GitHub）
+
+```powershell
+# 1) 升版本（src-tauri/tauri.conf.json 的 version 與 Cargo.toml）
+# 2) 開簽章並打包
+$env:TAURI_SIGNING_PRIVATE_KEY = "M:\dev\shared\secrets\docreader-updater.key"
+pnpm tauri build        # 產出 setup.exe 與 setup.exe.sig
+# 3) 以 .sig 內容組 latest.json（url 指向本次 release 资产）
+# 4) 建立 release 並上傳 setup.exe、latest.json
+```
+
+最新 `latest.json` 須含 `platforms.windows-x86_64.signature` 與 `.url`，
+`url` 用該次 release 的資產網址（例如
+`https://github.com/ykcnet/docreader-editor/releases/download/v0.1.1/DocReader_0.1.1_x64-setup.exe`）。
 
 ## 已知限制
 

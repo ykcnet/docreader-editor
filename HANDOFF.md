@@ -2,9 +2,10 @@
 
 - 更新日期：2026-11-30
 - 專案根目錄：`M:\dev\projects\DocReader-Editor`
-- 最新 commit：`39cd8d4`（工作區乾淨）
+- 遠端：`https://github.com/ykcnet/docreader-editor`（公開，分支 `main`）
+- 最新 commit：`45a36ba`（工作區乾淨）
 - 今日進度：PDF 文字錨定修正、安裝檔實機驗證、updater 接入、
-  ODS 重複列/欄可編輯、PDF 標註匯入
+  ODS 重複列/欄可編輯、PDF 標註匯入、標註改色/改文字、WASM 併入建置
 
 ## 目前狀態：階段 0–6 主體完成
 
@@ -117,9 +118,12 @@
 
 ## [待決] 下一步
 
-1. **更新伺服器**：把 `plugins.updater.endpoints` 換成真實 HTTPS 位址，
-   發布時開啟 `createUpdaterArtifacts` 並簽章（金鑰在 `M:\dev\shared\secrets`）
-   - 需要你提供網址；`latest.json` 範例見 `docs/adr-0008-packaging.md`
+1. **發第一個 release（含 updater 簽章）**
+   - 端點已指向 `https://github.com/ykcnet/docreader-editor/releases/latest/download/latest.json`
+   - 步驟：升版（`tauri.conf.json` + `Cargo.toml`）→ 開 `createUpdaterArtifacts: true`
+     → 設 `TAURI_SIGNING_PRIVATE_KEY=M:\dev\shared\secrets\docreader-updater.key`
+     → `pnpm tauri build` → 用 `.sig` 組 `latest.json` → 上傳 release
+   - 驗證：安裝舊版 → 按「檢查更新」應能下載並安裝（尚未實測）
 2. **正式簽章金鑰**：目前用 `tools/dev-keystore.jks`（密碼 `docreader`），
    上架前要換成正式金鑰並備份到 `M:\dev\shared\secrets`
 3. **（可選）批次改色**：列表加勾選，一次套用顏色；目前是單筆改色

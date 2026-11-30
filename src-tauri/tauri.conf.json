@@ -72,7 +72,7 @@
   },
   "plugins": {
     "updater": {
-      "endpoints": ["https://example.invalid/docreader/latest.json"],
+      "endpoints": ["https://github.com/ykcnet/docreader-editor/releases/latest/download/latest.json"],
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDAxQzlBMTY5ODg5NkVFNDgKUldSSTdwYUlhYUhKQWQ5OEFiTXIxYzhWeFVpcVlUY3VDL3lPSEtQTTJOQ1FVTWN1TG4rdXNtZXgK"
     }
   }
