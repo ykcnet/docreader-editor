@@ -286,30 +286,66 @@ function setView(view: ViewMode): void {
   if (view === "preview" || view === "split" || view === "side") {
     renderPreview();
   }
-  if (view === "split") syncPreviewScroll();
+  if (view === "split" || view === "side") syncPreviewScroll();
 }
 
 /**
- * 上下模式：預覽跟著編輯捲動（按比例，不是逐像素對齊）。
- * 只做單向 editor → preview，避免兩邊互相回饋。
+ * 上下／並排模式：編輯與預覽互相連動（按比例，不是逐像素對齊）。
+ *
+ * 兩邊都會觸發 scroll，因此用「鎖」避免互相回饋：
+ * 程式移動哪一邊，就吃掉那一邊緊接著的那次 scroll 事件。
  */
-let syncQueued = false;
+const SYNC_LOCK_MS = 120;
+let previewLock = false;
+let editorLock = false;
 
+function syncedView(): boolean {
+  const view = workspace.dataset.view;
+  return state.kind === "md" && (view === "split" || view === "side");
+}
+
+function scrollByRatio(from: HTMLElement, to: HTMLElement): void {
+  const maxFrom = from.scrollHeight - from.clientHeight;
+  const maxTo = to.scrollHeight - to.clientHeight;
+  if (maxTo <= 0) return;
+  const ratio = maxFrom > 0 ? from.scrollTop / maxFrom : 0;
+  to.scrollTop = ratio * maxTo;
+}
+
+/** 編輯 → 預覽（重新渲染後也用它把預覽對回原位）。 */
 function syncPreviewScroll(): void {
-  if (workspace.dataset.view !== "split" || state.kind !== "md") return;
-  const max = editor.scrollHeight - editor.clientHeight;
-  const p = max > 0 ? editor.scrollTop / max : 0;
-  const pMax = preview.scrollHeight - preview.clientHeight;
-  preview.scrollTop = pMax > 0 ? p * pMax : 0;
+  if (!syncedView()) return;
+  previewLock = true;
+  scrollByRatio(editor, preview);
+  window.setTimeout(() => {
+    previewLock = false;
+  }, SYNC_LOCK_MS);
+}
+
+/** 預覽 → 編輯。 */
+function syncEditorScroll(): void {
+  if (!syncedView()) return;
+  editorLock = true;
+  scrollByRatio(preview, editor);
+  window.setTimeout(() => {
+    editorLock = false;
+  }, SYNC_LOCK_MS);
 }
 
 editor.addEventListener("scroll", () => {
-  if (syncQueued) return;
-  syncQueued = true;
-  requestAnimationFrame(() => {
-    syncQueued = false;
-    syncPreviewScroll();
-  });
+  if (editorLock) {
+    editorLock = false;
+    return;
+  }
+  syncPreviewScroll();
+});
+
+preview.addEventListener("scroll", () => {
+  if (previewLock) {
+    previewLock = false;
+    return;
+  }
+  syncEditorScroll();
 });
 
 let previewTimer: number | undefined;
@@ -324,8 +360,8 @@ function renderPreview(): void {
   if (state.kind !== "md") return;
   try {
     preview.innerHTML = render_markdown(editor.value);
-    // 上下模式：重新渲染後把預覽對回編輯目前的位置
-    if (workspace.dataset.view === "split") syncPreviewScroll();
+    // 上下／並排模式：重新渲染後把預覽對回編輯目前的位置
+    if (syncedView()) syncPreviewScroll();
   } catch (e) {
     log(`預覽渲染失敗：${String(e)}`, "err");
   }
