@@ -1870,6 +1870,23 @@ window.addEventListener("blur", () => void flushAutoSave());
 
 // ---------- 關閉檔案 ----------
 
+/** 吃下其他 App 帶入的檔案（開啟方式／分享） */
+async function openLaunchFile(): Promise<void> {
+  const launch = await gateway.takeLaunchFile();
+  if (!launch) return;
+  const file = await gateway.openPath(launch.path);
+  if (!file) {
+    log(`無法讀取帶入的檔案：${launch.name}`, "err");
+    document.body.classList.remove("log-hidden");
+    return;
+  }
+  await handleOpenedFile({ ...file, name: launch.name || file.name });
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") void openLaunchFile();
+});
+
 /** 關閉目前檔案：清空編輯區，回到未開啟狀態 */
 async function closeFile(): Promise<void> {
   await flushAutoSave();
@@ -2733,6 +2750,7 @@ async function boot(): Promise<void> {
   initAutoUpdateCheck();
   runSelfTest();
   await openStartupFile();
+  await openLaunchFile();
 }
 
 /** 命令列 / 檔案關聯帶進來的檔案 */

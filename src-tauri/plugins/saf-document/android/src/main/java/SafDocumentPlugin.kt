@@ -141,6 +141,24 @@ class SafDocumentPlugin(private val activity: Activity) : Plugin(activity) {
     invoke.resolve(ret)
   }
 
+  /** 取出由其他 App 帶入的檔案（開啟方式／分享）。 */
+  @Command
+  fun takeLaunchDocument(invoke: Invoke) {
+    val prefs = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE)
+    val uri = prefs.getString("launchUri", null)
+    if (uri == null) {
+      invoke.resolve()
+      return
+    }
+    val name = prefs.getString("launchName", "") ?: ""
+    prefs.edit().remove("launchUri").remove("launchName").apply()
+    val ret = JSObject()
+    ret.put("uri", uri)
+    ret.put("name", name)
+    ret.put("size", 0)
+    invoke.resolve(ret)
+  }
+
   /** 取出「上次建立但可能因行程重建而沒接到的檔案」。 */
   @Command
   fun takePendingCreate(invoke: Invoke) {

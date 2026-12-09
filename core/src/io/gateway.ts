@@ -29,6 +29,8 @@ export interface FileGateway {
   ): Promise<{ path: string; name: string } | null>;
   /** 取出 Android 上次建立但可能沒接到的檔案（行程重建後恢復用） */
   takePendingCreate(): Promise<{ path: string; name: string } | null>;
+  /** 取出其他 App 以「開啟方式／分享」帶入的檔案 */
+  takeLaunchFile(): Promise<{ path: string; name: string } | null>;
   /** 直接以路徑開檔（命令列參數、檔案關聯用）；瀏覽器不支援 */
   openPath(path: string): Promise<OpenedFile | null>;
   /** 開啟純文字檔（例如匯入標註 JSON），回傳檔名與 UTF-8 內容 */
@@ -183,6 +185,18 @@ class TauriGateway implements FileGateway {
     };
   }
 
+  async takeLaunchFile(): Promise<{ path: string; name: string } | null> {
+    if (!isAndroid()) return null;
+    const picked = await invoke<SafPicked | null>(
+      "plugin:saf-document|take_launch_document",
+    ).catch(() => null);
+    if (!picked) return null;
+    return {
+      path: picked.uri,
+      name: picked.name || displayName(picked.uri),
+    };
+  }
+
   async save(
     path: string | null,
     name: string,
@@ -292,6 +306,10 @@ class BrowserGateway implements FileGateway {
   }
 
   async takePendingCreate(): Promise<{ path: string; name: string } | null> {
+    return null;
+  }
+
+  async takeLaunchFile(): Promise<{ path: string; name: string } | null> {
     return null;
   }
 

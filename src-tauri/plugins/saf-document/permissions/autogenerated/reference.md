@@ -7,6 +7,7 @@
 - `allow-open-document`
 - `allow-create-document`
 - `allow-create-in-downloads`
+- `allow-take-launch-document`
 - `allow-take-pending-create`
 
 ## Permission Table
@@ -92,6 +93,32 @@ Enables the open_document command without any pre-configured scope.
 <td>
 
 Denies the open_document command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`saf-document:allow-take-launch-document`
+
+</td>
+<td>
+
+Enables the take_launch_document command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`saf-document:deny-take-launch-document`
+
+</td>
+<td>
+
+Denies the take_launch_document command without any pre-configured scope.
 
 </td>
 </tr>

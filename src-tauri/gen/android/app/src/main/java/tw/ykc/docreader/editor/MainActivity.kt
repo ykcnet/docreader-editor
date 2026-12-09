@@ -1,7 +1,10 @@
 package tw.ykc.docreader.editor
 
+import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
@@ -31,6 +34,8 @@ class MainActivity : TauriActivity() {
     )
     super.onCreate(savedInstanceState)
 
+    rememberLaunchFile(intent)
+
     window.decorView.setBackgroundColor(appBackground)
 
     val content = findViewById<android.view.View>(android.R.id.content)
@@ -47,5 +52,49 @@ class MainActivity : TauriActivity() {
       )
       WindowInsetsCompat.CONSUMED
     }
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    rememberLaunchFile(intent)
+  }
+
+  /**
+   * 由其他 App 以「開啟方式／分享」帶入檔案時，把 URI 暫存起來。
+   * 前端啟動（或回到前景）時會用外掛命令取走並開啟。
+   */
+  private fun rememberLaunchFile(intent: Intent?) {
+    if (intent == null) return
+    val action = intent.action
+    if (action != Intent.ACTION_VIEW && action != Intent.ACTION_SEND) return
+
+    val uri: Uri = when {
+      intent.data != null -> intent.data
+      else -> @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_STREAM)
+    } ?: return
+
+    try {
+      contentResolver.takePersistableUriPermission(
+        uri,
+        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+      )
+    } catch (_: SecurityException) {
+      // 不是 persistable 授權：本次執行內仍可讀
+    }
+
+    var name = ""
+    try {
+      contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+        if (c.moveToFirst()) name = c.getString(0) ?: ""
+      }
+    } catch (_: Exception) {
+    }
+
+    getSharedPreferences("saf-document", MODE_PRIVATE)
+      .edit()
+      .putString("launchUri", uri.toString())
+      .putString("launchName", name)
+      .apply()
   }
 }

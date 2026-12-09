@@ -8,5 +8,6 @@ permissions = [
     "allow-open-document",
     "allow-create-document",
     "allow-create-in-downloads",
+    "allow-take-launch-document",
     "allow-take-pending-create",
 ]

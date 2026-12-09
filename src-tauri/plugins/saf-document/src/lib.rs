@@ -85,6 +85,27 @@ async fn create_in_downloads<R: Runtime>(
     }
 }
 
+/// 取出由其他 App 以 VIEW／SEND 帶入的檔案。
+#[tauri::command]
+async fn take_launch_document<R: Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<Option<PickedDocument>, String> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri::Manager;
+        let handle = app.state::<SafDocumentHandle<R>>();
+        handle
+            .0
+            .run_mobile_plugin::<Option<PickedDocument>>("takeLaunchDocument", ())
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Ok(None)
+    }
+}
+
 /// 取出「上次建立但可能因行程重建而沒接到的檔案」。
 #[tauri::command]
 async fn take_pending_create<R: Runtime>(
@@ -135,6 +156,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             open_document,
             create_document,
             create_in_downloads,
+            take_launch_document,
             take_pending_create
         ])
         .setup(|app, api| {

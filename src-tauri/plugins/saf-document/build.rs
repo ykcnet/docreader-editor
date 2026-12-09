@@ -2,6 +2,7 @@ const COMMANDS: &[&str] = &[
     "open_document",
     "create_document",
     "create_in_downloads",
+    "take_launch_document",
     "take_pending_create",
 ];
 

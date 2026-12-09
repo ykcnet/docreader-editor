@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-take-launch-document"
+description = "Enables the take_launch_document command without any pre-configured scope."
+commands.allow = ["take_launch_document"]
+
+[[permission]]
+identifier = "deny-take-launch-document"
+description = "Denies the take_launch_document command without any pre-configured scope."
+commands.deny = ["take_launch_document"]
