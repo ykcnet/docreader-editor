@@ -307,6 +307,18 @@
           "markdownDescription": "Denies the create_document command without any pre-configured scope."
         },
         {
+          "description": "Enables the create_in_downloads command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-create-in-downloads",
+          "markdownDescription": "Enables the create_in_downloads command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the create_in_downloads command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-create-in-downloads",
+          "markdownDescription": "Denies the create_in_downloads command without any pre-configured scope."
+        },
+        {
           "description": "Enables the open_document command without any pre-configured scope.",
           "type": "string",
           "const": "allow-open-document",
@@ -331,10 +343,10 @@
           "markdownDescription": "Denies the take_pending_create command without any pre-configured scope."
         },
         {
-          "description": "允許使用 Android 文件選擇器開啟檔案，並取得可讀寫的原檔 URI（含 persistable 授權）。\n\n#### This default permission set includes:\n\n- `allow-open-document`\n- `allow-create-document`\n- `allow-take-pending-create`",
+          "description": "允許使用 Android 文件選擇器開啟檔案，並取得可讀寫的原檔 URI（含 persistable 授權）。\n\n#### This default permission set includes:\n\n- `allow-open-document`\n- `allow-create-document`\n- `allow-create-in-downloads`\n- `allow-take-pending-create`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "允許使用 Android 文件選擇器開啟檔案，並取得可讀寫的原檔 URI（含 persistable 授權）。\n\n#### This default permission set includes:\n\n- `allow-open-document`\n- `allow-create-document`\n- `allow-take-pending-create`"
+          "markdownDescription": "允許使用 Android 文件選擇器開啟檔案，並取得可讀寫的原檔 URI（含 persistable 授權）。\n\n#### This default permission set includes:\n\n- `allow-open-document`\n- `allow-create-document`\n- `allow-create-in-downloads`\n- `allow-take-pending-create`"
         }
       ]
     }

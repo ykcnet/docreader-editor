@@ -6,6 +6,7 @@
 
 - `allow-open-document`
 - `allow-create-document`
+- `allow-create-in-downloads`
 - `allow-take-pending-create`
 
 ## Permission Table
@@ -39,6 +40,32 @@ Enables the create_document command without any pre-configured scope.
 <td>
 
 Denies the create_document command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`saf-document:allow-create-in-downloads`
+
+</td>
+<td>
+
+Enables the create_in_downloads command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`saf-document:deny-create-in-downloads`
+
+</td>
+<td>
+
+Denies the create_in_downloads command without any pre-configured scope.
 
 </td>
 </tr>

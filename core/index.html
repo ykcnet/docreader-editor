@@ -12,25 +12,33 @@
   <body class="log-hidden">
     <header class="toolbar">
       <span class="brand">DocReader</span>
-      <button id="btn-open" type="button">開啟</button>
-      <div class="new-file">
-        <button id="btn-new" type="button">新檔</button>
-        <div class="new-menu" id="new-menu" hidden>
-          <button type="button" data-ext="txt">新增 TXT</button>
-          <button type="button" data-ext="md">新增 MD</button>
+      <div class="actions">
+        <button id="btn-open" type="button">開啟</button>
+        <div class="new-file">
+          <button id="btn-new" type="button">新檔</button>
+          <div class="new-menu" id="new-menu" hidden>
+            <button type="button" data-ext="txt">新增 TXT</button>
+            <button type="button" data-ext="md">新增 MD</button>
+          </div>
         </div>
+        <button id="btn-close" type="button" disabled>關閉</button>
+        <span class="divider" aria-hidden="true"></span>
+        <button id="btn-save" type="button" disabled>存檔</button>
+        <button id="btn-saveas" type="button" disabled>另存</button>
       </div>
-      <button id="btn-close" type="button" disabled>關閉</button>
-      <button id="btn-save" type="button" disabled>存檔</button>
-      <button id="btn-saveas" type="button" disabled>另存</button>
-      <button id="btn-test" type="button">自我測試</button>
-      <button id="btn-update" type="button">檢查更新</button>
-      <button id="btn-log" type="button">記錄</button>
       <div class="view-toggle" id="view-toggle" hidden>
         <button type="button" data-view="edit" class="active">編輯</button>
         <button type="button" data-view="preview">預覽</button>
         <button type="button" data-view="split">上下</button>
         <button type="button" data-view="side">並排</button>
+      </div>
+      <div class="more">
+        <button id="btn-more" type="button" aria-label="更多" title="更多">⋯</button>
+        <div class="more-menu" id="more-menu" hidden>
+          <button id="btn-test" type="button">自我測試</button>
+          <button id="btn-update" type="button">檢查更新</button>
+          <button id="btn-log" type="button">記錄</button>
+        </div>
       </div>
     </header>
 

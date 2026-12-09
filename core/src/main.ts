@@ -1774,15 +1774,35 @@ newMenu.addEventListener("click", (e) => {
 });
 
 document.addEventListener("click", (e) => {
-  if (newMenu.hidden) return;
-  if (!(e.target as HTMLElement).closest(".new-file")) closeNewMenu();
+  if (!newMenu.hidden && !(e.target as HTMLElement).closest(".new-file")) {
+    closeNewMenu();
+  }
+  if (!moreMenu.hidden && !(e.target as HTMLElement).closest(".more")) {
+    moreMenu.hidden = true;
+  }
+});
+
+// ---------- 更多選單（自我測試／檢查更新／記錄）----------
+
+const moreMenu = $("more-menu");
+
+$("btn-more").addEventListener("click", (e) => {
+  e.stopPropagation();
+  moreMenu.hidden = !moreMenu.hidden;
+});
+
+moreMenu.addEventListener("click", (e) => {
+  if ((e.target as HTMLElement).closest("button")) moreMenu.hidden = true;
 });
 
 async function createNewDocument(kind: "txt" | "md"): Promise<void> {
   try {
     await flushAutoSave();
     const suggested = kind === "md" ? "未命名.md" : "未命名.txt";
-    const picked = await gateway.createFile(suggested, "text/plain");
+    const picked = await gateway.createFile(
+      suggested,
+      kind === "md" ? "text/markdown" : "text/plain",
+    );
     if (!picked) {
       log("已取消新增");
       return;

@@ -1,7 +1,11 @@
 package tw.ykc.docreader.saf
 
 import android.app.Activity
+import android.content.ContentValues
 import android.content.Intent
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.activity.result.ActivityResult
 import app.tauri.Logger
@@ -73,6 +77,68 @@ class SafDocumentPlugin(private val activity: Activity) : Plugin(activity) {
   @ActivityCallback
   fun createResult(invoke: Invoke, result: ActivityResult) {
     resolveDocument(invoke, result, rememberCreate = true)
+  }
+
+  /** 直接在「下載」建立檔案（MediaStore），不開系統對話框。 */
+  @Command
+  fun createInDownloads(invoke: Invoke) {
+    val args = invoke.getArgs()
+    val name = args.optString("name", "未命名.txt").ifBlank { "未命名.txt" }
+    val mime = args.optString("mime", "text/plain").ifBlank { "text/plain" }
+    val resolver = activity.contentResolver
+    val values = ContentValues().apply {
+      put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+      put(MediaStore.MediaColumns.MIME_TYPE, mime)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+      }
+    }
+    val uri = try {
+      resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+    } catch (e: Exception) {
+      invoke.reject("建立檔案失敗：${e.message}")
+      return
+    }
+    if (uri == null) {
+      invoke.reject("建立檔案失敗（MediaStore 沒有回傳 URI）")
+      return
+    }
+
+    try {
+      resolver.takePersistableUriPermission(
+        uri,
+        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+      )
+    } catch (e: SecurityException) {
+      Logger.warn("takePersistableUriPermission 失敗：${e.message}")
+    }
+
+    var actualName = name
+    try {
+      resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) {
+          actualName = cursor.getString(0) ?: name
+        }
+      }
+      // 部分 provider 會依 MIME 自動加 .txt（例：未命名.md → 未命名.md.txt）
+      if (actualName != name && actualName == "$name.txt") {
+        val fix = ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, name) }
+        resolver.update(uri, fix, null, null)
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+          if (cursor.moveToFirst()) {
+            actualName = cursor.getString(0) ?: name
+          }
+        }
+      }
+    } catch (e: Exception) {
+      Logger.error("查詢檔案名稱失敗：${e.message}")
+    }
+
+    val ret = JSObject()
+    ret.put("uri", uri.toString())
+    ret.put("name", actualName)
+    ret.put("size", 0)
+    invoke.resolve(ret)
   }
 
   /** 取出「上次建立但可能因行程重建而沒接到的檔案」。 */

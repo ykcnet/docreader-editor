@@ -148,8 +148,9 @@ class TauriGateway implements FileGateway {
     mime: string,
   ): Promise<{ path: string; name: string } | null> {
     if (isAndroid()) {
+      // 直接建立在「下載」，不開系統對話框（避免 App 被系統重建而遺失結果）
       const picked = await invoke<SafPicked | null>(
-        "plugin:saf-document|create_document",
+        "plugin:saf-document|create_in_downloads",
         { name, mime },
       ).catch((e: unknown) => {
         if (String(e).includes("cancelled")) return null;
