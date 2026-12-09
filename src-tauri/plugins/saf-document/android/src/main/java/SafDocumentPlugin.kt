@@ -22,10 +22,16 @@ import app.tauri.plugin.Plugin
  *   takePersistableUriPermission 讓授權跨行程存活。
  * - 同時查詢 OpenableColumns 取得真實檔名（dialog 只給 document id）。
  */
-@TauriPlugin
-class SafDocumentPlugin(private val activity: Activity) : Plugin(activity) {
+/**
+ * 新增文件的參數（由 Rust 端 create_document 傳入）。
+ */
+class CreateDocumentArgs {
+  lateinit var name: String
+  lateinit var mime: String
+}
 
-  @Command
+@TauriPlugin
+class SafDocumentPlugin(private val activity: Activity) : Plugin(activity) {  @Command
   fun openDocument(invoke: Invoke) {
     val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
     intent.addCategory(Intent.CATEGORY_OPENABLE)
@@ -43,6 +49,32 @@ class SafDocumentPlugin(private val activity: Activity) : Plugin(activity) {
 
   @ActivityCallback
   fun documentResult(invoke: Invoke, result: ActivityResult) {
+    resolveDocument(invoke, result)
+  }
+
+  /** 新增文件：ACTION_CREATE_DOCUMENT，選好位置後回傳可讀寫的 URI。 */
+  @Command
+  fun createDocument(invoke: Invoke) {
+    val args = invoke.parseArgs(CreateDocumentArgs::class.java)
+    val name = if (args.name.isNotBlank()) args.name else "未命名.txt"
+    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
+    intent.addCategory(Intent.CATEGORY_OPENABLE)
+    intent.type = if (args.mime.isNotBlank()) args.mime else "text/plain"
+    intent.putExtra(Intent.EXTRA_TITLE, name)
+    intent.addFlags(
+      Intent.FLAG_GRANT_READ_URI_PERMISSION or
+        Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+    )
+    startActivityForResult(invoke, intent, "createResult")
+  }
+
+  @ActivityCallback
+  fun createResult(invoke: Invoke, result: ActivityResult) {
+    resolveDocument(invoke, result)
+  }
+
+  private fun resolveDocument(invoke: Invoke, result: ActivityResult) {
     if (result.resultCode != Activity.RESULT_OK) {
       invoke.reject("cancelled")
       return

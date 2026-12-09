@@ -73,6 +73,39 @@ button:disabled {
   cursor: default;
 }
 
+/* 新檔：一顆按鈕 + 下拉選單 */
+.new-file {
+  position: relative;
+  display: inline-block;
+}
+
+.new-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 150px;
+  padding: 6px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+}
+
+.new-menu[hidden] {
+  display: none;
+}
+
+.new-menu button {
+  min-height: 34px;
+  text-align: left;
+  background: #1b1f26;
+  border-color: transparent;
+}
+
 /* 編輯 / 預覽 切換（僅手機寬度、MD 模式顯示） */
 .view-toggle {
   display: inline-flex;

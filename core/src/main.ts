@@ -1580,6 +1580,7 @@ function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {  if (a.length !== b
 
 async function openFile(): Promise<void> {
   try {
+    await flushAutoSave();
     const file = await gateway.openFile();
     if (!file) return;
     await handleOpenedFile(file);
@@ -1689,7 +1690,7 @@ async function handleOpenedFile(file: {
   );
 }
 
-async function saveFile(forceAs: boolean): Promise<void> {
+async function saveFile(forceAs: boolean, auto = false): Promise<void> {
   if (!state.name || state.kind === "pdf" || state.kind === "doc") return;
   if (
     state.kind === "odf" &&
@@ -1739,13 +1740,102 @@ async function saveFile(forceAs: boolean): Promise<void> {
     state.dirty = false;
     refreshInfo();
     log(
-      `已存檔 ${state.name} — ${fmtSize(bytes.length)}${gateway.kind === "browser" ? "（瀏覽器僅能下載副本）" : ""}`,
+      `${auto ? "已自動存檔" : "已存檔"} ${state.name} — ${fmtSize(bytes.length)}${gateway.kind === "browser" ? "（瀏覽器僅能下載副本）" : ""}`,
       "ok",
     );
   } catch (e) {
     log(`存檔失敗：${String(e)}`, "err");
   }
 }
+
+// ---------- 新檔與自動存檔 ----------
+
+const newMenu = $("new-menu");
+
+function closeNewMenu(): void {
+  newMenu.hidden = true;
+}
+
+$("btn-new").addEventListener("click", (e) => {
+  e.stopPropagation();
+  newMenu.hidden = !newMenu.hidden;
+});
+
+newMenu.addEventListener("click", (e) => {
+  const btn = (e.target as HTMLElement).closest(
+    "[data-ext]",
+  ) as HTMLElement | null;
+  if (!btn?.dataset.ext) return;
+  closeNewMenu();
+  void createNewDocument(btn.dataset.ext === "md" ? "md" : "txt");
+});
+
+document.addEventListener("click", (e) => {
+  if (newMenu.hidden) return;
+  if (!(e.target as HTMLElement).closest(".new-file")) closeNewMenu();
+});
+
+async function createNewDocument(kind: "txt" | "md"): Promise<void> {
+  try {
+    await flushAutoSave();
+    const suggested = kind === "md" ? "未命名.md" : "未命名.txt";
+    const picked = await gateway.createFile(suggested, "text/plain");
+    if (!picked) {
+      log("已取消新增");
+      return;
+    }
+    // 先寫入空檔，後續才能直接覆寫
+    await gateway.save(picked.path, picked.name, new Uint8Array(0), false);
+
+    const realKind = /\.md$/i.test(picked.name) ? "md" : "txt";
+    state.path = picked.path;
+    state.name = picked.name;
+    state.size = 0;
+    state.encoding = "UTF-8";
+    state.bom = false;
+    state.eol = "LF";
+    state.dirty = false;
+    docxBytes = null;
+    docxParagraphs = [];
+    editor.value = "";
+    setKind(realKind);
+    refreshInfo();
+    renderPreview();
+    log(`已建立 ${picked.name}（${realKind.toUpperCase()}，可直接編輯）`, "ok");
+  } catch (e) {
+    log(`建立新檔失敗：${String(e)}`, "err");
+  }
+}
+
+/** TXT／MD 停止輸入 1.5 秒後自動存檔；未命名（沒有路徑）不自動存 */
+let autoSaveTimer: number | undefined;
+let autoSaving = false;
+
+function scheduleAutoSave(): void {
+  if (state.kind !== "txt" && state.kind !== "md") return;
+  if (!state.path) return;
+  window.clearTimeout(autoSaveTimer);
+  autoSaveTimer = window.setTimeout(() => void autoSaveNow(), 1500);
+}
+
+async function autoSaveNow(): Promise<void> {
+  if (autoSaving || !state.dirty || !state.path) return;
+  if (state.kind !== "txt" && state.kind !== "md") return;
+  autoSaving = true;
+  try {
+    await saveFile(false, true);
+  } finally {
+    autoSaving = false;
+  }
+}
+
+async function flushAutoSave(): Promise<void> {
+  window.clearTimeout(autoSaveTimer);
+  autoSaveTimer = undefined;
+  await autoSaveNow();
+}
+
+window.addEventListener("blur", () => void flushAutoSave());
 
 interface CodecCase {
   label: string;
@@ -1894,6 +1984,7 @@ editor.addEventListener("input", () => {
     refreshInfo();
   }
   schedulePreview();
+  scheduleAutoSave();
 });
 
 viewToggle.addEventListener("click", (e) => {

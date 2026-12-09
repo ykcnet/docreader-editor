@@ -16,8 +16,8 @@
 
 | 格式 | 閱讀 | 編輯 | 驗證 |
 |---|---|---|---|
-| TXT | ✅ | ✅ 編碼／換行／BOM 保留 | 雙平台 |
-| MD | ✅ 即時預覽（編輯／預覽／上下／並排）| ✅ | 雙平台 |
+| TXT | ✅ 可新增檔案 | ✅ 編輯（停止輸入 1.5 秒自動存檔）| 雙平台 |
+| MD | ✅ 即時預覽（編輯／預覽／上下／並排）、可新增檔案 | ✅ 編輯＋自動存檔 | 雙平台 |
 | PDF | ✅ 文字層＋搜尋＋縮放 | 螢光／備註（sidecar，不改原檔）| 雙平台 |
 | DOCX | ✅ 段落 | ✅ 段落就地替換 | 雙平台（Word 開啟無修復）|
 | DOC（舊版）| ✅ 段落（**唯讀**）| —（不支援，避免破壞原檔）| Windows（Android 待實機確認）|
@@ -133,12 +133,13 @@
 
 ## [待決] 下一步
 
-1. **Android 實機驗證 `.doc` 唯讀**（0.1.4 已含此功能；當時 `adb shell input`
-   被 HyperOS `INJECT_EVENTS` 擋住）：開「下載」裡的 `.doc`，確認段落顯示、
-   `存檔／另存` 停用、66 MB 檔不卡
-2. **Windows Authenticode 憑證**（可選）：需購買憑證才能消除 SmartScreen 警告
-3. **下次發版**：改三個版本號 → `TAURI_SIGNING_PRIVATE_KEY=… pnpm tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'`
-   → 用 `.sig` 組 `latest.json` → 建 release 並上傳 exe／latest.json／sig／APK
+1. **新檔與自動存檔：實機驗證**
+   - Windows：新檔 → 選 TXT/MD → 存檔對話框 → 輸入內容後等 1.5 秒，確認檔案已更新
+   - Android：新檔 → SAF 建立文件 → 編輯 → 自動存檔（用 `adb shell input` 被
+     HyperOS `INJECT_EVENTS` 擋住，需手動測）
+2. **Android 實機驗證 `.doc` 唯讀**（0.1.4 已含）
+3. **Windows Authenticode 憑證**（可選）
+4. **下次發版（0.1.5）**：把新檔／自動存檔帶出去
 
 （PDF 文字錨定已修好；ODS 重複列/欄可編輯；標註匯入／改色／編輯／批次改色完成；
 Markdown 四種檢視完成；updater 已完成 0.1.0→0.1.1、0.1.1→0.1.2、0.1.2→0.1.3 驗證；

@@ -22,6 +22,11 @@ export interface OpenedFile {
 export interface FileGateway {
   readonly kind: "tauri" | "browser";
   openFile(): Promise<OpenedFile | null>;
+  /** 建立新檔並取得可寫入的目標（Android 走 SAF CREATE_DOCUMENT；桌面走另存對話框） */
+  createFile(
+    name: string,
+    mime: string,
+  ): Promise<{ path: string; name: string } | null>;
   /** 直接以路徑開檔（命令列參數、檔案關聯用）；瀏覽器不支援 */
   openPath(path: string): Promise<OpenedFile | null>;
   /** 開啟純文字檔（例如匯入標註 JSON），回傳檔名與 UTF-8 內容 */
@@ -136,6 +141,33 @@ class TauriGateway implements FileGateway {
     return { path: selected, name: displayName(selected), bytes };
   }
 
+  async createFile(
+    name: string,
+    mime: string,
+  ): Promise<{ path: string; name: string } | null> {
+    if (isAndroid()) {
+      const picked = await invoke<SafPicked | null>(
+        "plugin:saf-document|create_document",
+        { name, mime },
+      ).catch((e: unknown) => {
+        if (String(e).includes("cancelled")) return null;
+        throw e;
+      });
+      if (!picked) return null;
+      return {
+        path: picked.uri,
+        name: picked.name || displayName(picked.uri),
+      };
+    }
+
+    const selected = await saveDialog({
+      defaultPath: name,
+      filters: DOC_FILTERS,
+    });
+    if (typeof selected !== "string") return null;
+    return { path: selected, name: displayName(selected) };
+  }
+
   async save(
     path: string | null,
     name: string,
@@ -233,6 +265,14 @@ class BrowserGateway implements FileGateway {
   }
 
   async openPath(_path: string): Promise<OpenedFile | null> {
+    return null;
+  }
+
+  async createFile(
+    _name: string,
+    _mime: string,
+  ): Promise<{ path: string; name: string } | null> {
+    // 瀏覽器無法取得可寫入的檔案位置
     return null;
   }
 
