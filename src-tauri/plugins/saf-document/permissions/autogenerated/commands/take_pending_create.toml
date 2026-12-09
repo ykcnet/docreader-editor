@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-take-pending-create"
+description = "Enables the take_pending_create command without any pre-configured scope."
+commands.allow = ["take_pending_create"]
+
+[[permission]]
+identifier = "deny-take-pending-create"
+description = "Denies the take_pending_create command without any pre-configured scope."
+commands.deny = ["take_pending_create"]

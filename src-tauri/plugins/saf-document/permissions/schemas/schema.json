@@ -319,10 +319,22 @@
           "markdownDescription": "Denies the open_document command without any pre-configured scope."
         },
         {
-          "description": "允許使用 Android 文件選擇器開啟檔案，並取得可讀寫的原檔 URI（含 persistable 授權）。\n\n#### This default permission set includes:\n\n- `allow-open-document`\n- `allow-create-document`",
+          "description": "Enables the take_pending_create command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-take-pending-create",
+          "markdownDescription": "Enables the take_pending_create command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the take_pending_create command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-take-pending-create",
+          "markdownDescription": "Denies the take_pending_create command without any pre-configured scope."
+        },
+        {
+          "description": "允許使用 Android 文件選擇器開啟檔案，並取得可讀寫的原檔 URI（含 persistable 授權）。\n\n#### This default permission set includes:\n\n- `allow-open-document`\n- `allow-create-document`\n- `allow-take-pending-create`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "允許使用 Android 文件選擇器開啟檔案，並取得可讀寫的原檔 URI（含 persistable 授權）。\n\n#### This default permission set includes:\n\n- `allow-open-document`\n- `allow-create-document`"
+          "markdownDescription": "允許使用 Android 文件選擇器開啟檔案，並取得可讀寫的原檔 URI（含 persistable 授權）。\n\n#### This default permission set includes:\n\n- `allow-open-document`\n- `allow-create-document`\n- `allow-take-pending-create`"
         }
       ]
     }

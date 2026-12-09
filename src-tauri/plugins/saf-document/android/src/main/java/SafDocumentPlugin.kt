@@ -23,7 +23,14 @@ import app.tauri.plugin.Plugin
  * - 同時查詢 OpenableColumns 取得真實檔名（dialog 只給 document id）。
  */
 @TauriPlugin
-class SafDocumentPlugin(private val activity: Activity) : Plugin(activity) {  @Command
+class SafDocumentPlugin(private val activity: Activity) : Plugin(activity) {
+
+  companion object {
+    private const val PREFS = "saf-document"
+    private const val KEY_PENDING_CREATE = "pendingCreate"
+  }
+
+  @Command
   fun openDocument(invoke: Invoke) {
     val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
     intent.addCategory(Intent.CATEGORY_OPENABLE)
@@ -41,7 +48,7 @@ class SafDocumentPlugin(private val activity: Activity) : Plugin(activity) {  @C
 
   @ActivityCallback
   fun documentResult(invoke: Invoke, result: ActivityResult) {
-    resolveDocument(invoke, result)
+    resolveDocument(invoke, result, rememberCreate = false)
   }
 
   /** 新增文件：ACTION_CREATE_DOCUMENT，選好位置後回傳可讀寫的 URI。 */
@@ -65,10 +72,32 @@ class SafDocumentPlugin(private val activity: Activity) : Plugin(activity) {  @C
 
   @ActivityCallback
   fun createResult(invoke: Invoke, result: ActivityResult) {
-    resolveDocument(invoke, result)
+    resolveDocument(invoke, result, rememberCreate = true)
   }
 
-  private fun resolveDocument(invoke: Invoke, result: ActivityResult) {
+  /** 取出「上次建立但可能因行程重建而沒接到的檔案」。 */
+  @Command
+  fun takePendingCreate(invoke: Invoke) {
+    val prefs = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE)
+    val raw = prefs.getString(KEY_PENDING_CREATE, null)
+    if (raw == null) {
+      invoke.resolve()
+      return
+    }
+    prefs.edit().remove(KEY_PENDING_CREATE).apply()
+    val parts = raw.split("\u0000", limit = 2)
+    val ret = JSObject()
+    ret.put("uri", parts[0])
+    ret.put("name", parts.getOrElse(1) { "" })
+    ret.put("size", 0)
+    invoke.resolve(ret)
+  }
+
+  private fun resolveDocument(
+    invoke: Invoke,
+    result: ActivityResult,
+    rememberCreate: Boolean
+  ) {
     if (result.resultCode != Activity.RESULT_OK) {
       invoke.reject("cancelled")
       return
@@ -106,6 +135,15 @@ class SafDocumentPlugin(private val activity: Activity) : Plugin(activity) {  @C
       }
     } catch (e: Exception) {
       Logger.error("查詢檔案資訊失敗：${e.message}")
+    }
+
+    // 建立檔案時先寫進 SharedPreferences：
+    // 若 Activity 因故重建、JS 沒收到結果，下次啟動可用 takePendingCreate 接回
+    if (rememberCreate) {
+      activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE)
+        .edit()
+        .putString(KEY_PENDING_CREATE, uri.toString() + "\u0000" + name)
+        .apply()
     }
 
     val ret = JSObject()

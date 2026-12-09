@@ -1,4 +1,4 @@
-const COMMANDS: &[&str] = &["open_document", "create_document"];
+const COMMANDS: &[&str] = &["open_document", "create_document", "take_pending_create"];
 
 fn main() {
     tauri_plugin::Builder::new(COMMANDS)

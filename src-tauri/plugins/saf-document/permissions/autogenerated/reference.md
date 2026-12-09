@@ -6,6 +6,7 @@
 
 - `allow-open-document`
 - `allow-create-document`
+- `allow-take-pending-create`
 
 ## Permission Table
 
@@ -64,6 +65,32 @@ Enables the open_document command without any pre-configured scope.
 <td>
 
 Denies the open_document command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`saf-document:allow-take-pending-create`
+
+</td>
+<td>
+
+Enables the take_pending_create command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`saf-document:deny-take-pending-create`
+
+</td>
+<td>
+
+Denies the take_pending_create command without any pre-configured scope.
 
 </td>
 </tr>

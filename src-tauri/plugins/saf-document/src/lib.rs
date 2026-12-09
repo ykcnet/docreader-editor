@@ -59,6 +59,27 @@ async fn create_document<R: Runtime>(
     }
 }
 
+/// 取出「上次建立但可能因行程重建而沒接到的檔案」。
+#[tauri::command]
+async fn take_pending_create<R: Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<Option<PickedDocument>, String> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri::Manager;
+        let handle = app.state::<SafDocumentHandle<R>>();
+        handle
+            .0
+            .run_mobile_plugin::<Option<PickedDocument>>("takePendingCreate", ())
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Ok(None)
+    }
+}
+
 /// 開啟 Android 文件選擇器，回傳可讀寫的 URI 與檔名。
 ///
 /// 使用者取消時回傳 `Err("cancelled")`。
@@ -84,7 +105,11 @@ async fn open_document<R: Runtime>(
 
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("saf-document")
-        .invoke_handler(tauri::generate_handler![open_document, create_document])
+        .invoke_handler(tauri::generate_handler![
+            open_document,
+            create_document,
+            take_pending_create
+        ])
         .setup(|app, api| {
             #[cfg(target_os = "android")]
             {
