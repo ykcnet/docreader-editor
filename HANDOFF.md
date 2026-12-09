@@ -1,13 +1,14 @@
 # HANDOFF.md
 
-- 更新日期：2026-11-30
+- 更新日期：2026-12-09
 - 專案根目錄：`M:\dev\projects\DocReader-Editor`
 - 遠端：`https://github.com/ykcnet/docreader-editor`（公開，分支 `main`）
 - 版本：`0.1.4`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.4`）
-- 最新 commit：`def7751`（工作區乾淨）
-- 今日進度：PDF 文字錨定修正、安裝檔實機驗證、updater 接入與三次發版、
-  ODS 重複列/欄可編輯、PDF 標註匯入／改色／批次改色、Markdown 四種檢視、
-  WASM 併入建置、Android 正式簽章金鑰、版本顯示與雙平台更新提示
+- 最新 commit：`c6eaa1d`（工作區乾淨）
+- 進度摘要：PDF 標註（錨定／匯入／改色／批次）、Markdown 四種檢視、
+  ODS 重複列欄編輯、舊版 `.doc` 唯讀、新檔（TXT／MD）＋自動存檔、
+  updater 三次發版與雙平台提示、Android 正式簽章金鑰
+- 尚未發版：新檔／自動存檔（含 ACL 修正）目前只在 0.1.4 之後的開發版
 
 ## 目前狀態：階段 0–6 主體完成
 
@@ -133,17 +134,16 @@
 
 ## [待決] 下一步
 
-1. **新檔與自動存檔：實機驗證**
-   - Windows：新檔 → 選 TXT/MD → 存檔對話框 → 輸入內容後等 1.5 秒，確認檔案已更新
-   - Android：新檔 → SAF 建立文件 → 編輯 → 自動存檔（用 `adb shell input` 被
-     HyperOS `INJECT_EVENTS` 擋住，需手動測）
+1. **新檔與自動存檔：手動驗證**（ACL 已修，APK 已重裝）
+   - Android：新檔 → 新增 TXT → 系統「建立文件」→ 編輯 → 等 1.5 秒 → 重開確認
+   - Windows：需先有含此功能的版本（尚未發布，或直接跑
+     `src-tauri\target\release\docreader-editor.exe`）
 2. **Android 實機驗證 `.doc` 唯讀**（0.1.4 已含）
-3. **Windows Authenticode 憑證**（可選）
-4. **下次發版（0.1.5）**：把新檔／自動存檔帶出去
+3. **發版 0.1.5**：帶上新檔、自動存檔、ACL 修正
+4. **Windows Authenticode 憑證**（可選）
 
-（PDF 文字錨定已修好；ODS 重複列/欄可編輯；標註匯入／改色／編輯／批次改色完成；
-Markdown 四種檢視完成；updater 已完成 0.1.0→0.1.1、0.1.1→0.1.2、0.1.2→0.1.3 驗證；
-Android 已用正式金鑰並支援更新提示）
+（PDF 文字錨定、ODS 重複列/欄、標註匯入／改色／批次改色、Markdown 四種檢視、
+`.doc` 唯讀皆完成；updater 已驗證 0.1.0→0.1.1→0.1.2→0.1.3；Android 正式金鑰已啟用）
 
 ## 環境需求
 
