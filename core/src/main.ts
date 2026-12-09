@@ -231,6 +231,9 @@ function refreshInfo(): void {
     ? `${fmtSize(state.size)}${extra}${state.dirty ? " → 已修改" : ""}`
     : "";
   $("info-dirty").textContent = state.dirty ? "●" : "";
+  editor.placeholder = state.name
+    ? "開始輸入內容…"
+    : "按「開啟」選擇檔案（.txt / .md / .pdf）";
   btnSave.disabled =
     !state.name ||
     state.kind === "pdf" ||

@@ -52,10 +52,47 @@ body {
   color: var(--muted);
 }
 
-/* 窄螢幕隱藏品牌字，避免工具列被擠成三行 */
+/* 窄螢幕隱藏品牌字，工具列固定一列、按鈕平均分配 */
 @media (max-width: 560px) {
   .brand {
     display: none;
+  }
+
+  .toolbar {
+    gap: 6px;
+    padding: 8px 10px;
+  }
+
+  .actions {
+    flex: 1 1 100%;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .actions > button,
+  .actions > .new-file {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .actions > button,
+  .new-file > button {
+    width: 100%;
+    padding: 0 6px;
+  }
+
+  .divider {
+    display: none;
+  }
+
+  .more {
+    flex: 1 1 0;
+    margin-left: 0;
+  }
+
+  .more > button {
+    width: 100%;
+    padding: 0;
   }
 }
 
@@ -90,7 +127,13 @@ button:disabled {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.actions > button,
+.actions .new-file > button {
+  white-space: nowrap;
 }
 
 .divider {
