@@ -295,6 +295,18 @@
       "type": "string",
       "oneOf": [
         {
+          "description": "Enables the create_document command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-create-document",
+          "markdownDescription": "Enables the create_document command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the create_document command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-create-document",
+          "markdownDescription": "Denies the create_document command without any pre-configured scope."
+        },
+        {
           "description": "Enables the open_document command without any pre-configured scope.",
           "type": "string",
           "const": "allow-open-document",
@@ -307,10 +319,10 @@
           "markdownDescription": "Denies the open_document command without any pre-configured scope."
         },
         {
-          "description": "允許使用 Android 文件選擇器開啟檔案，並取得可讀寫的原檔 URI（含 persistable 授權）。\n\n#### This default permission set includes:\n\n- `allow-open-document`",
+          "description": "允許使用 Android 文件選擇器開啟檔案，並取得可讀寫的原檔 URI（含 persistable 授權）。\n\n#### This default permission set includes:\n\n- `allow-open-document`\n- `allow-create-document`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "允許使用 Android 文件選擇器開啟檔案，並取得可讀寫的原檔 URI（含 persistable 授權）。\n\n#### This default permission set includes:\n\n- `allow-open-document`"
+          "markdownDescription": "允許使用 Android 文件選擇器開啟檔案，並取得可讀寫的原檔 URI（含 persistable 授權）。\n\n#### This default permission set includes:\n\n- `allow-open-document`\n- `allow-create-document`"
         }
       ]
     }

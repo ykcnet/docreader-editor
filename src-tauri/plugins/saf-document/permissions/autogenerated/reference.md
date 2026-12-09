@@ -5,6 +5,7 @@
 #### This default permission set includes the following:
 
 - `allow-open-document`
+- `allow-create-document`
 
 ## Permission Table
 
@@ -14,6 +15,32 @@
 <th>Description</th>
 </tr>
 
+
+<tr>
+<td>
+
+`saf-document:allow-create-document`
+
+</td>
+<td>
+
+Enables the create_document command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`saf-document:deny-create-document`
+
+</td>
+<td>
+
+Denies the create_document command without any pre-configured scope.
+
+</td>
+</tr>
 
 <tr>
 <td>

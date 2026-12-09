@@ -1804,6 +1804,8 @@ async function createNewDocument(kind: "txt" | "md"): Promise<void> {
     log(`已建立 ${picked.name}（${realKind.toUpperCase()}，可直接編輯）`, "ok");
   } catch (e) {
     log(`建立新檔失敗：${String(e)}`, "err");
+    // 記錄面板預設關閉，失敗時主動打開讓使用者看到原因
+    document.body.classList.remove("log-hidden");
   }
 }
 
