@@ -45,6 +45,31 @@ body {
   flex: 0 0 auto;
 }
 
+/* 工具識別色：只改底部色條，不動尺寸與位置 */
+#btn-open {
+  border-bottom: 2px solid #4f8cff;
+}
+
+#btn-new {
+  border-bottom: 2px solid #3ddc84;
+}
+
+#btn-close {
+  border-bottom: 2px solid #7b8494;
+}
+
+#btn-save {
+  border-bottom: 2px solid #ffd23f;
+}
+
+#btn-saveas {
+  border-bottom: 2px solid #ff9f43;
+}
+
+#btn-more {
+  border-bottom: 2px solid #6f7783;
+}
+
 .brand {
   font-weight: 600;
   letter-spacing: 0.02em;

@@ -1643,8 +1643,6 @@ async function handleOpenedFile(file: {
     return;
   }
 
-  rememberLastFile(file.path, file.name);
-
   if (kind === "pdf") {
     await openPdf(file);
     return;
@@ -1832,9 +1830,6 @@ async function createNewDocument(kind: "txt" | "md"): Promise<void> {
     refreshInfo();
     renderPreview();
     editor.focus();
-    rememberLastFile(picked.path, picked.name);
-    // 正常路徑：把原生端暫存的 pending 清掉（避免下次重複開啟）
-    void gateway.takePendingCreate();
     log(`已建立 ${picked.name}（${realKind.toUpperCase()}，可直接編輯）`, "ok");
   } catch (e) {
     log(`建立新檔失敗：${String(e)}`, "err");
@@ -1873,42 +1868,11 @@ async function flushAutoSave(): Promise<void> {
 
 window.addEventListener("blur", () => void flushAutoSave());
 
-// ---------- 記住最後開啟的檔案（行程被系統回收後可恢復）----------
-
-const LAST_FILE_KEY = "docreader:lastFile";
-
-function rememberLastFile(path: string, name: string): void {
-  if (!path) return;
-  try {
-    localStorage.setItem(LAST_FILE_KEY, JSON.stringify({ path, name }));
-  } catch {
-    // 儲存空間滿或隱私模式：忽略
-  }
-}
-
-async function resumeLastFile(): Promise<void> {
-  try {
-    const raw = localStorage.getItem(LAST_FILE_KEY);
-    if (!raw) return;
-    const data = JSON.parse(raw) as { path?: string; name?: string };
-    if (!data.path) return;
-    const file = await gateway.openPath(data.path);
-    if (!file) {
-      localStorage.removeItem(LAST_FILE_KEY);
-      return;
-    }
-    const name = data.name || file.name;
-    await handleOpenedFile({ ...file, name });
-    log(`已恢復上次開啟的 ${name}`, "ok");
-  } catch {
-    // 檔案被移動或授權失效：忽略，保持空白首頁
-  }
-}
+// ---------- 關閉檔案 ----------
 
 /** 關閉目前檔案：清空編輯區，回到未開啟狀態 */
 async function closeFile(): Promise<void> {
   await flushAutoSave();
-  localStorage.removeItem(LAST_FILE_KEY);
   viewer?.destroy();
   viewer = null;
   docxBytes = null;
@@ -2769,14 +2733,6 @@ async function boot(): Promise<void> {
   initAutoUpdateCheck();
   runSelfTest();
   await openStartupFile();
-  // Android：若上次建立檔案時行程被重建，這裡把檔案接回來
-  const pending = await gateway.takePendingCreate();
-  if (pending) {
-    const f = await gateway.openPath(pending.path);
-    if (f) await handleOpenedFile({ ...f, name: pending.name || f.name });
-  } else if (!state.name) {
-    await resumeLastFile();
-  }
 }
 
 /** 命令列 / 檔案關聯帶進來的檔案 */
