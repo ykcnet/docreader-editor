@@ -3,12 +3,12 @@
 - 更新日期：2026-12-09
 - 專案根目錄：`M:\dev\projects\DocReader-Editor`
 - 遠端：`https://github.com/ykcnet/docreader-editor`（公開，分支 `main`）
-- 版本：`0.1.5`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.5`）
-- 最新 commit：`bc16d5d`（工作區乾淨）
+- 版本：`0.1.6`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.6`）
+- 最新 commit：`2492796`（工作區乾淨）
 - 進度摘要：PDF 標註（錨定／匯入／改色／批次）、Markdown 四種檢視、
   ODS 重複列欄編輯、舊版 `.doc` 唯讀、新檔（TXT／MD）＋自動存檔＋關閉、
-  updater 四次發版與雙平台提示、Android 正式簽章金鑰
-- 0.1.5 已發版：Windows 安裝檔 7.37 MB、APK 19 MB，均已實機安裝
+  Android「開啟方式／分享」、updater 多次發版與雙平台提示、Android 正式簽章金鑰
+- 0.1.6 已發版：Windows 7.37 MB、APK 19.05 MB，均已實機安裝
 
 ## 目前狀態：階段 0–6 主體完成
 
@@ -135,12 +135,15 @@
 ## [待決] 下一步
 
 1. **Windows Authenticode 憑證**（可選）：需購買憑證才能消除 SmartScreen 警告
-2. **Android 實機驗證 `.doc` 唯讀**（0.1.4 起已含；尚未手動確認）
-3. **下次發版**：三個版本號 → `TAURI_SIGNING_PRIVATE_KEY=… pnpm tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'`
+2. **Android 實機驗證 `.doc` 唯讀**（尚未手動確認）
+3. **注意：`gen/android` 的修改會被覆蓋**
+   - `MainActivity.kt`（insets、VIEW／SEND 接收）與 `AndroidManifest.xml`
+     的 content:// 過濾器是手動加的；重跑 `tauri android init` 會蓋掉，需重新套用
+4. **下次發版**：三個版本號 → `TAURI_SIGNING_PRIVATE_KEY=… pnpm tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'`
    → 用 `.sig` 組 `latest.json` → 建 release 並上傳 exe／latest.json／sig／APK
 
-（PDF 文字錨定、ODS 重複列/欄、標註匯入／改色／批次、Markdown 四種檢視、
-`.doc` 唯讀、新檔／自動存檔／關閉、雙平台更新提示皆完成；0.1.5 已發布並安裝）
+（PDF 標註、Markdown 四種檢視、ODS 重複列/欄、`.doc` 唯讀、新檔／自動存檔／關閉、
+Android 開啟方式／分享、雙平台更新提示皆完成；0.1.6 已發布並安裝）
 
 ## 環境需求
 
