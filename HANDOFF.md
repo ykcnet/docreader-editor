@@ -3,12 +3,13 @@
 - 更新日期：2026-12-09
 - 專案根目錄：`M:\dev\projects\DocReader-Editor`
 - 遠端：`https://github.com/ykcnet/docreader-editor`（公開，分支 `main`）
-- 版本：`0.1.6`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.6`）
-- 最新 commit：`2492796`（工作區乾淨）
+- 版本：`0.1.7`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.7`）
+- 最新 commit：`661edd5`（工作區乾淨）
 - 進度摘要：PDF 標註（錨定／匯入／改色／批次）、Markdown 四種檢視、
   ODS 重複列欄編輯、舊版 `.doc` 唯讀、新檔（TXT／MD）＋自動存檔＋關閉、
   Android「開啟方式／分享」、updater 多次發版與雙平台提示、Android 正式簽章金鑰
-- 0.1.6 已發版：Windows 7.37 MB、APK 19.05 MB，均已實機安裝
+- 0.1.7 已發版：Windows 7.37 MB、APK 19.05 MB，均已實機安裝；
+  APK 已確認含 24 個 content:// 過濾器
 
 ## 目前狀態：階段 0–6 主體完成
 
@@ -144,7 +145,7 @@
    - `MainActivity.kt`（insets、VIEW／SEND 接收）會被 `tauri android init` 覆蓋
    - `AndroidManifest.xml` 每次 `tauri android build` 都會重生；
      需在 build 後跑 `tools\patch-android-manifest.ps1` 再 gradle
-   - 0.1.6 的 APK 已用補丁版重新上傳（同版本）
+   - 0.1.7 起的 APK 已內建過濾器（24 個 content:// 條目）
 4. **下次發版**：三個版本號 → `TAURI_SIGNING_PRIVATE_KEY=… pnpm tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'`
    → 用 `.sig` 組 `latest.json` → 建 release 並上傳 exe／latest.json／sig／APK
 
