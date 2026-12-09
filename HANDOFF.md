@@ -131,14 +131,20 @@
 - 用 `adb push` 覆蓋手機上的檔案後，Android 的「最近／下載」可能看不到，
   需補一次掃描：
   `adb shell content call --uri content://media --method scan_file --arg <路徑>`
+- **`tauri android build` 會重新產生 `AndroidManifest.xml`**，把「開啟方式」
+  過濾器洗掉。建置後、gradle 前要執行：
+  `powershell -File tools\patch-android-manifest.ps1`
+  再 `gradlew assembleUniversalRelease -x rustBuild*`。
 
 ## [待決] 下一步
 
 1. **Windows Authenticode 憑證**（可選）：需購買憑證才能消除 SmartScreen 警告
 2. **Android 實機驗證 `.doc` 唯讀**（尚未手動確認）
-3. **注意：`gen/android` 的修改會被覆蓋**
-   - `MainActivity.kt`（insets、VIEW／SEND 接收）與 `AndroidManifest.xml`
-     的 content:// 過濾器是手動加的；重跑 `tauri android init` 會蓋掉，需重新套用
+3. **Android gen 目錄的修改**
+   - `MainActivity.kt`（insets、VIEW／SEND 接收）會被 `tauri android init` 覆蓋
+   - `AndroidManifest.xml` 每次 `tauri android build` 都會重生；
+     需在 build 後跑 `tools\patch-android-manifest.ps1` 再 gradle
+   - 0.1.6 的 APK 已用補丁版重新上傳（同版本）
 4. **下次發版**：三個版本號 → `TAURI_SIGNING_PRIVATE_KEY=… pnpm tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'`
    → 用 `.sig` 組 `latest.json` → 建 release 並上傳 exe／latest.json／sig／APK
 
