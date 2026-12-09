@@ -22,14 +22,6 @@ import app.tauri.plugin.Plugin
  *   takePersistableUriPermission 讓授權跨行程存活。
  * - 同時查詢 OpenableColumns 取得真實檔名（dialog 只給 document id）。
  */
-/**
- * 新增文件的參數（由 Rust 端 create_document 傳入）。
- */
-class CreateDocumentArgs {
-  lateinit var name: String
-  lateinit var mime: String
-}
-
 @TauriPlugin
 class SafDocumentPlugin(private val activity: Activity) : Plugin(activity) {  @Command
   fun openDocument(invoke: Invoke) {
@@ -55,11 +47,13 @@ class SafDocumentPlugin(private val activity: Activity) : Plugin(activity) {  @C
   /** 新增文件：ACTION_CREATE_DOCUMENT，選好位置後回傳可讀寫的 URI。 */
   @Command
   fun createDocument(invoke: Invoke) {
-    val args = invoke.parseArgs(CreateDocumentArgs::class.java)
-    val name = if (args.name.isNotBlank()) args.name else "未命名.txt"
+    // 直接取 JSON 欄位，不用反射解析（R8 會讓 Jackson 找不到建構子）
+    val args = invoke.getArgs()
+    val name = args.optString("name", "未命名.txt").ifBlank { "未命名.txt" }
+    val mime = args.optString("mime", "text/plain").ifBlank { "text/plain" }
     val intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
     intent.addCategory(Intent.CATEGORY_OPENABLE)
-    intent.type = if (args.mime.isNotBlank()) args.mime else "text/plain"
+    intent.type = mime
     intent.putExtra(Intent.EXTRA_TITLE, name)
     intent.addFlags(
       Intent.FLAG_GRANT_READ_URI_PERMISSION or
