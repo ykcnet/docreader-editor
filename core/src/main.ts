@@ -24,6 +24,7 @@ import initDocx, {
 import initOdf, {
   odf_kind,
   odt_paragraphs_js,
+  odt_images_js,
   odt_replace_paragraph_js,
   ods_sheets_js,
   ods_replace_cell_js,
@@ -33,6 +34,7 @@ import initOdf, {
 } from "../pkg/odf-read/odf-read";
 import initPptx, {
   pptx_slides,
+  pptx_images_js,
   pptx_replace_text,
   pptx_reorder_js,
   version as pptxVersion,
@@ -73,16 +75,33 @@ interface DocxImage {
   data: string;
 }
 
-/** DOCX 內嵌圖片：段落索引 → Blob URL（EMF/WMF 以 unsupported 標記） */
-let docxImagesByPara = new Map<number, { url: string; unsupported: boolean }[]>();
-let docxImageUrls: string[] = [];
+interface OdtImage {
+  paragraph: number;
+  mime: string;
+  data: string;
+}
 
-function clearDocxImages(): void {
-  for (const url of docxImageUrls) {
+interface SlideImage {
+  slide: number;
+  mime: string;
+  data: string;
+}
+
+/** 所有內嵌圖片的 Blob URL（關檔／切檔時統一 revoke） */
+let imageUrls: string[] = [];
+
+/** DOCX／ODT 內嵌圖片：段落索引 → Blob URL（EMF/WMF 以 unsupported 標記） */
+let docxImagesByPara = new Map<number, { url: string; unsupported: boolean }[]>();
+/** PPTX 內嵌圖片：投影片索引 → Blob URL */
+let pptxImagesBySlide = new Map<number, { url: string; unsupported: boolean }[]>();
+
+function clearImages(): void {
+  for (const url of imageUrls) {
     if (url) URL.revokeObjectURL(url);
   }
-  docxImageUrls = [];
+  imageUrls = [];
   docxImagesByPara = new Map();
+  pptxImagesBySlide = new Map();
 }
 
 function base64ToBytes(b64: string): Uint8Array {
@@ -92,26 +111,53 @@ function base64ToBytes(b64: string): Uint8Array {
   return out;
 }
 
+/** 把一張 base64 圖片轉成 Blob URL 並掛到指定 key（EMF/WMF 標記為 unsupported） */
+function pushImage(
+  map: Map<number, { url: string; unsupported: boolean }[]>,
+  key: number,
+  mime: string,
+  data: string,
+): void {
+  const arr = map.get(key) ?? [];
+  if (mime === "image/x-emf") {
+    arr.push({ url: "", unsupported: true });
+  } else {
+    const url = URL.createObjectURL(
+      new Blob([base64ToBytes(data) as BlobPart], { type: mime }),
+    );
+    imageUrls.push(url);
+    arr.push({ url, unsupported: false });
+  }
+  map.set(key, arr);
+}
+
 function loadDocxImages(bytes: Uint8Array): void {
-  clearDocxImages();
   try {
     const list = docx_images_js(bytes) as DocxImage[];
-    for (const im of list) {
-      const arr = docxImagesByPara.get(im.paragraph) ?? [];
-      if (im.mime === "image/x-emf") {
-        arr.push({ url: "", unsupported: true });
-      } else {
-        const url = URL.createObjectURL(
-          new Blob([base64ToBytes(im.data) as BlobPart], { type: im.mime }),
-        );
-        docxImageUrls.push(url);
-        arr.push({ url, unsupported: false });
-      }
-      docxImagesByPara.set(im.paragraph, arr);
-    }
+    for (const im of list) pushImage(docxImagesByPara, im.paragraph, im.mime, im.data);
   } catch (e) {
     // 圖片解析失敗不影響文字閱讀
     console.warn("DOCX 圖片載入失敗", e);
+  }
+}
+
+function loadOdtImages(bytes: Uint8Array): void {
+  try {
+    const list = odt_images_js(bytes) as OdtImage[];
+    for (const im of list) pushImage(docxImagesByPara, im.paragraph, im.mime, im.data);
+  } catch (e) {
+    // 圖片解析失敗不影響文字閱讀
+    console.warn("ODT 圖片載入失敗", e);
+  }
+}
+
+function loadPptxImages(bytes: Uint8Array): void {
+  try {
+    const list = pptx_images_js(bytes) as SlideImage[];
+    for (const im of list) pushImage(pptxImagesBySlide, im.slide, im.mime, im.data);
+  } catch (e) {
+    // 圖片解析失敗不影響文字閱讀
+    console.warn("PPTX 圖片載入失敗", e);
   }
 }
 
@@ -631,7 +677,7 @@ async function openDoc(file: {
 }): Promise<void> {
   try {
     const list = doc_paragraphs_js(file.bytes) as DocxParagraph[];
-    clearDocxImages();
+    clearImages();
     docxBytes = null;
     docxParagraphs = list.map((p) => ({
       index: p.index,
@@ -1063,6 +1109,7 @@ async function openOdf(file: {
         text: p.text,
         original: p.text,
       }));
+      loadOdtImages(file.bytes);
       renderDocxList();
       refreshInfo();
       log(
@@ -1543,6 +1590,31 @@ function renderSlides(): void {
       card.appendChild(p);
     });
 
+    // 文字清單下方顯示投影片內嵌圖片
+    const imgs = pptxImagesBySlide.get(slide.index);
+    if (imgs?.length) {
+      for (const im of imgs) {
+        if (im.unsupported) {
+          const note = document.createElement("div");
+          note.className = "docx-img-unsupported";
+          note.textContent = "（此圖片格式 EMF／WMF 無法在 App 內預覽）";
+          card.appendChild(note);
+          continue;
+        }
+        const img = document.createElement("img");
+        img.className = "docx-img";
+        img.src = im.url;
+        img.loading = "lazy";
+        img.alt = "投影片圖片";
+        img.addEventListener("click", (e) => {
+          // 不要冒泡到投影片，否則可能誤觸文字編輯
+          e.stopPropagation();
+          showImage(im.url);
+        });
+        card.appendChild(img);
+      }
+    }
+
     frag.appendChild(card);
   });
 
@@ -1642,6 +1714,7 @@ async function openPptx(file: {
     state.name = file.name;
     state.size = file.bytes.length;
     state.dirty = false;
+    loadPptxImages(file.bytes);
     renderSlides();
     refreshInfo();
     log(
@@ -1690,6 +1763,9 @@ async function handleOpenedFile(file: {
   name: string;
   bytes: Uint8Array;
 }): Promise<void> {
+  // 切換檔案：清掉上一個檔的圖片 Blob URL
+  clearImages();
+
   // 舊版 Excel／PowerPoint 尚未支援，明確拒絕（不要當純文字解碼）
   if (/\.(xls|ppt)$/i.test(file.name)) {
     log(
@@ -1875,6 +1951,7 @@ moreMenu.addEventListener("click", (e) => {
 async function createNewDocument(kind: "txt" | "md"): Promise<void> {
   try {
     await flushAutoSave();
+    clearImages();
     const suggested = kind === "md" ? "未命名.md" : "未命名.txt";
     const picked = await gateway.createFile(
       suggested,
@@ -1977,7 +2054,7 @@ document.addEventListener("visibilitychange", () => {
 /** 關閉目前檔案：清空編輯區，回到未開啟狀態 */
 async function closeFile(): Promise<void> {
   await flushAutoSave();
-  clearDocxImages();
+  clearImages();
   viewer?.destroy();
   viewer = null;
   docxBytes = null;

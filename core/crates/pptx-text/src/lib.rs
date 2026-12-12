@@ -9,6 +9,7 @@
 //! 因此同樣會被列出與替換，只是沒有區分結構）。
 
 use serde::Serialize;
+use std::collections::{HashMap, HashSet};
 use std::io::{Cursor, Read, Write};
 use wasm_bindgen::prelude::*;
 use zip::write::SimpleFileOptions;
@@ -183,6 +184,151 @@ pub fn slides(bytes: &[u8]) -> Result<Vec<Slide>, String> {
     Ok(out)
 }
 
+/// PPTX 內嵌圖片（唯讀顯示用）。
+#[derive(Debug, Clone, Serialize)]
+pub struct SlideImage {
+    /// 圖片出現在第幾張投影片（0 起算，順序同 `slides()`）
+    pub slide: u32,
+    pub mime: String,
+    /// base64（前端轉成 Blob URL）
+    pub data: String,
+}
+
+const MAX_IMAGES: usize = 40;
+const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+
+/// 依副檔名決定 MIME；emf/wmf 回 `image/x-emf`（前端顯示不支援提示）。
+fn image_mime(path: &str) -> &'static str {
+    let p = path.to_ascii_lowercase();
+    if p.ends_with(".png") {
+        "image/png"
+    } else if p.ends_with(".jpg") || p.ends_with(".jpeg") {
+        "image/jpeg"
+    } else if p.ends_with(".gif") {
+        "image/gif"
+    } else if p.ends_with(".bmp") {
+        "image/bmp"
+    } else if p.ends_with(".webp") {
+        "image/webp"
+    } else if p.ends_with(".svg") {
+        "image/svg+xml"
+    } else if p.ends_with(".tif") || p.ends_with(".tiff") {
+        "image/tiff"
+    } else if p.ends_with(".emf") || p.ends_with(".wmf") {
+        "image/x-emf"
+    } else {
+        "application/octet-stream"
+    }
+}
+
+fn attr_value<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+    let needle = format!("{name}=\"");
+    let start = tag.find(&needle)? + needle.len();
+    let end = tag[start..].find('"')? + start;
+    Some(&tag[start..end])
+}
+
+/// 投影片路徑（`ppt/slides/slideN.xml`）對應的 rels 路徑。
+fn rels_path_for(slide_path: &str) -> String {
+    let name = slide_path
+        .strip_prefix("ppt/slides/")
+        .unwrap_or(slide_path);
+    format!("ppt/slides/_rels/{name}.rels")
+}
+
+/// 把 rels 的 `Target`（相對於 `ppt/slides/`）正規化成 zip 內路徑。
+fn normalize_media_path(target: &str) -> String {
+    let mut path = target.trim_start_matches('/').to_string();
+    while let Some(rest) = path.strip_prefix("../") {
+        path = rest.to_string();
+    }
+    if !path.starts_with("ppt/") {
+        path = format!("ppt/{path}");
+    }
+    path
+}
+
+/// 取出 PPTX 內嵌圖片，附上所在的投影片索引（唯讀）。
+///
+/// 掃描每張投影片的 `<a:blip r:embed="rIdN"/>`，再由
+/// `ppt/slides/_rels/slideN.xml.rels` 對應到 `ppt/media/...`。同一張圖在
+/// 同一張投影片內重複出現只輸出一次。
+pub fn images(bytes: &[u8]) -> Result<Vec<SlideImage>, String> {
+    let mut archive =
+        ZipArchive::new(Cursor::new(bytes)).map_err(|e| format!("不是有效的 ZIP：{e}"))?;
+    let paths = slide_paths(bytes)?;
+
+    let mut out = Vec::new();
+    'outer: for (idx, path) in paths.iter().enumerate() {
+        let mut xml = String::new();
+        archive
+            .by_name(path)
+            .map_err(|_| format!("找不到 {path}"))?
+            .read_to_string(&mut xml)
+            .map_err(|e| format!("讀取 {path} 失敗：{e}"))?;
+
+        let mut rels = String::new();
+        if let Ok(mut f) = archive.by_name(&rels_path_for(path)) {
+            let _ = f.read_to_string(&mut rels);
+        }
+        let mut rel_map: HashMap<String, String> = HashMap::new();
+        let mut i = 0usize;
+        while let Some(rel) = rels[i..].find("<Relationship") {
+            let start = i + rel;
+            let te = find_tag_end(&rels, start);
+            let tag = &rels[start..te];
+            if let (Some(id), Some(target)) = (attr_value(tag, "Id"), attr_value(tag, "Target")) {
+                rel_map.insert(id.to_string(), target.to_string());
+            }
+            i = te;
+        }
+
+        let mut seen = HashSet::new();
+        let mut search = 0usize;
+        while out.len() < MAX_IMAGES {
+            let Some(pos) = xml[search..].find("<a:blip") else {
+                break;
+            };
+            let start = search + pos;
+            let te = find_tag_end(&xml, start);
+            let tag = &xml[start..te];
+            search = te;
+
+            let Some(rid) = attr_value(tag, "r:embed") else {
+                continue;
+            };
+            let Some(target) = rel_map.get(rid) else {
+                continue;
+            };
+            let path = normalize_media_path(target);
+            if !seen.insert(path.clone()) {
+                continue;
+            }
+
+            let Ok(mut file) = archive.by_name(&path) else {
+                continue;
+            };
+            if file.size() as usize > MAX_IMAGE_BYTES {
+                continue;
+            }
+            let mut buf = Vec::with_capacity(file.size() as usize);
+            if file.read_to_end(&mut buf).is_err() {
+                continue;
+            }
+            use base64::Engine as _;
+            out.push(SlideImage {
+                slide: idx as u32,
+                mime: image_mime(&path).to_string(),
+                data: base64::engine::general_purpose::STANDARD.encode(&buf),
+            });
+        }
+        if out.len() >= MAX_IMAGES {
+            break 'outer;
+        }
+    }
+    Ok(out)
+}
+
 pub fn replace_text(
     bytes: &[u8],
     slide_index: u32,
@@ -303,6 +449,12 @@ pub fn pptx_slides(bytes: &[u8]) -> Result<JsValue, JsValue> {
 }
 
 #[wasm_bindgen]
+pub fn pptx_images_js(bytes: &[u8]) -> Result<JsValue, JsValue> {
+    let list = images(bytes).map_err(|e| JsValue::from_str(&e))?;
+    serde_wasm_bindgen::to_value(&list).map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+#[wasm_bindgen]
 pub fn pptx_replace_text(
     bytes: &[u8],
     slide: u32,
@@ -336,6 +488,33 @@ mod tests {
                 zip.start_file(format!("ppt/slides/slide{}.xml", i + 1), opts)
                     .unwrap();
                 zip.write_all(xml.as_bytes()).unwrap();
+            }
+            zip.start_file("[Content_Types].xml", opts).unwrap();
+            zip.write_all(b"<Types/>").unwrap();
+            zip.finish().unwrap();
+        }
+        buf.into_inner()
+    }
+
+    /// 建一個含 rels 與 media 圖片的單張投影片 PPTX（供圖片測試用）
+    fn build_pptx_with_media(
+        slide_xml: &str,
+        rels_xml: &str,
+        media: &[(&str, &[u8])],
+    ) -> Vec<u8> {
+        let mut buf = Cursor::new(Vec::new());
+        {
+            let mut zip = ZipWriter::new(&mut buf);
+            let opts =
+                SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+            zip.start_file("ppt/slides/slide1.xml", opts).unwrap();
+            zip.write_all(slide_xml.as_bytes()).unwrap();
+            zip.start_file("ppt/slides/_rels/slide1.xml.rels", opts)
+                .unwrap();
+            zip.write_all(rels_xml.as_bytes()).unwrap();
+            for (name, data) in media {
+                zip.start_file(*name, opts).unwrap();
+                zip.write_all(data).unwrap();
             }
             zip.start_file("[Content_Types].xml", opts).unwrap();
             zip.write_all(b"<Types/>").unwrap();
@@ -424,5 +603,34 @@ mod tests {
         assert!(reorder(&bytes, &[0, 0]).is_err(), "重複索引應被拒絕");
         assert!(reorder(&bytes, &[0, 1, 2]).is_err(), "長度不符應被拒絕");
         assert!(reorder(&bytes, &[5, 0]).is_err(), "超出範圍應被拒絕");
+    }
+
+    #[test]
+    fn images_from_slide_blip() {
+        let png: &[u8] = &[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01, 0x02];
+        let slide = r#"<p:sld xmlns:a="a" xmlns:p="p" xmlns:r="r"><p:cSld><p:spTree>
+      <p:sp><p:txBody><a:p><a:r><a:t>封面標題</a:t></a:r></a:p>
+      <a:p><a:r><a:t>副標題</a:t></a:r></a:p></p:txBody></p:sp>
+      <p:pic><p:blipFill><a:blip r:embed="rId2"/></p:blipFill></p:pic>
+    </p:spTree></p:cSld></p:sld>"#;
+        let rels = r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+      <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>
+      <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.png"/>
+    </Relationships>"#;
+        let bytes = build_pptx_with_media(
+            slide,
+            rels,
+            &[("ppt/media/image1.png", png)],
+        );
+        let imgs = images(&bytes).unwrap();
+        assert_eq!(imgs.len(), 1, "應找到 1 張圖片：{:?}", imgs);
+        assert_eq!(imgs[0].slide, 0);
+        assert_eq!(imgs[0].mime, "image/png");
+
+        use base64::Engine as _;
+        let decoded = base64::engine::general_purpose::STANDARD
+            .decode(&imgs[0].data)
+            .unwrap();
+        assert_eq!(decoded, png, "base64 解回應與原始 bytes 相同");
     }
 }

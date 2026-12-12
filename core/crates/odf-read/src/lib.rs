@@ -183,6 +183,85 @@ pub struct OdtParagraph {
     pub level: u8,
 }
 
+/// ODT 內嵌圖片（唯讀顯示用）。
+#[derive(Debug, Clone, Serialize)]
+pub struct OdtImage {
+    /// 圖片出現在第幾段（0 起算，順序同 `odt_paragraphs`）
+    pub paragraph: u32,
+    pub mime: String,
+    /// base64（前端轉成 Blob URL）
+    pub data: String,
+}
+
+const MAX_IMAGES: usize = 40;
+const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+
+/// 依副檔名決定 MIME；emf/wmf 回 `image/x-emf`（前端顯示不支援提示）。
+fn image_mime(path: &str) -> &'static str {
+    let p = path.to_ascii_lowercase();
+    if p.ends_with(".png") {
+        "image/png"
+    } else if p.ends_with(".jpg") || p.ends_with(".jpeg") {
+        "image/jpeg"
+    } else if p.ends_with(".gif") {
+        "image/gif"
+    } else if p.ends_with(".bmp") {
+        "image/bmp"
+    } else if p.ends_with(".webp") {
+        "image/webp"
+    } else if p.ends_with(".svg") {
+        "image/svg+xml"
+    } else if p.ends_with(".tif") || p.ends_with(".tiff") {
+        "image/tiff"
+    } else if p.ends_with(".emf") || p.ends_with(".wmf") {
+        "image/x-emf"
+    } else {
+        "application/octet-stream"
+    }
+}
+
+fn hex_val(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// percent-decode（例如 `My%20Image.png` → `My Image.png`）。
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(h), Some(l)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2])) {
+                out.push(h * 16 + l);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// 把 `draw:image` 的 `xlink:href` 正規化成 zip 內的 `Pictures/...` 路徑。
+fn normalize_image_path(href: &str) -> String {
+    let mut path = percent_decode(&unescape(href));
+    while let Some(rest) = path.strip_prefix("./") {
+        path = rest.to_string();
+    }
+    let path = path.trim_start_matches('/');
+    let mut full = path.to_string();
+    if !full.starts_with("Pictures/") {
+        full = format!("Pictures/{full}");
+    }
+    full
+}
+
 pub fn odt_paragraphs(bytes: &[u8]) -> Result<Vec<OdtParagraph>, String> {
     let xml = read_entry(bytes, CONTENT_XML)?;
     let mut out = Vec::new();
@@ -210,6 +289,81 @@ pub fn odt_paragraphs(bytes: &[u8]) -> Result<Vec<OdtParagraph>, String> {
                     text,
                     level,
                 });
+                i = close + close_tag.len();
+                continue;
+            }
+        }
+        i = tag_end;
+    }
+    Ok(out)
+}
+
+/// 在單一段落 inner 內找所有 `draw:image`，讀出圖片（失敗略過）。
+fn collect_odt_images(
+    inner: &str,
+    paragraph: u32,
+    archive: &mut zip::ZipArchive<Cursor<&[u8]>>,
+    out: &mut Vec<OdtImage>,
+) {
+    let mut search = 0usize;
+    while out.len() < MAX_IMAGES {
+        let Some(pos) = inner[search..].find("<draw:image") else {
+            break;
+        };
+        let start = search + pos;
+        let tag_end = find_tag_end(inner, start);
+        let tag = &inner[start..tag_end];
+        search = tag_end;
+
+        let Some(href) = attr(tag, "xlink:href") else {
+            continue;
+        };
+        let path = normalize_image_path(&href);
+
+        let Ok(mut file) = archive.by_name(&path) else {
+            continue;
+        };
+        if file.size() as usize > MAX_IMAGE_BYTES {
+            continue;
+        }
+        let mut buf = Vec::with_capacity(file.size() as usize);
+        if file.read_to_end(&mut buf).is_err() {
+            continue;
+        }
+        use base64::Engine as _;
+        out.push(OdtImage {
+            paragraph,
+            mime: image_mime(&path).to_string(),
+            data: base64::engine::general_purpose::STANDARD.encode(&buf),
+        });
+    }
+}
+
+/// 取出 ODT 內嵌圖片，附上所在的段落索引（唯讀）。
+///
+/// 掃描順序與 `odt_paragraphs` 一致，段落索引可直接對照。
+pub fn odt_images(bytes: &[u8]) -> Result<Vec<OdtImage>, String> {
+    let xml = read_entry(bytes, CONTENT_XML)?;
+    let mut archive =
+        ZipArchive::new(Cursor::new(bytes)).map_err(|e| format!("不是有效的 ZIP：{e}"))?;
+
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    let mut paragraph = 0u32;
+    'outer: while let Some(rel) = xml[i..].find('<') {
+        let start = i + rel;
+        let tag_end = find_tag_end(&xml, start);
+        let tag = &xml[start..tag_end];
+        let name = tag_name(tag);
+        if (name == "text:p" || name == "text:h") && !tag.trim_end().ends_with("/>") {
+            let close_tag = format!("</{name}>");
+            if let Some(close_rel) = xml[tag_end..].find(&close_tag) {
+                let close = tag_end + close_rel;
+                collect_odt_images(&xml[tag_end..close], paragraph, &mut archive, &mut out);
+                if out.len() >= MAX_IMAGES {
+                    break 'outer;
+                }
+                paragraph += 1;
                 i = close + close_tag.len();
                 continue;
             }
@@ -996,6 +1150,12 @@ pub fn odt_paragraphs_js(bytes: &[u8]) -> Result<JsValue, JsValue> {
 }
 
 #[wasm_bindgen]
+pub fn odt_images_js(bytes: &[u8]) -> Result<JsValue, JsValue> {
+    let list = odt_images(bytes).map_err(|e| JsValue::from_str(&e))?;
+    serde_wasm_bindgen::to_value(&list).map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+#[wasm_bindgen]
 pub fn ods_sheets_js(bytes: &[u8]) -> Result<JsValue, JsValue> {
     let list = ods_sheets(bytes).map_err(|e| JsValue::from_str(&e))?;
     serde_wasm_bindgen::to_value(&list).map_err(|e| JsValue::from_str(&e.to_string()))
@@ -1067,6 +1227,40 @@ mod tests {
             )
             .unwrap();
             zip.write_all(content.as_bytes()).unwrap();
+            zip.finish().unwrap();
+        }
+        buf.into_inner()
+    }
+
+    /// 建一個含 `Pictures/` 內嵌圖片的 ODT（供圖片測試用）
+    fn build_odt_with_images(
+        mimetype: &str,
+        content: &str,
+        pictures: &[(&str, &[u8])],
+    ) -> Vec<u8> {
+        let mut buf = Cursor::new(Vec::new());
+        {
+            let mut zip = ZipWriter::new(&mut buf);
+            zip.start_file(
+                "mimetype",
+                SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
+            )
+            .unwrap();
+            zip.write_all(mimetype.as_bytes()).unwrap();
+            zip.start_file(
+                "content.xml",
+                SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
+            )
+            .unwrap();
+            zip.write_all(content.as_bytes()).unwrap();
+            for (name, data) in pictures {
+                zip.start_file(
+                    *name,
+                    SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
+                )
+                .unwrap();
+                zip.write_all(data).unwrap();
+            }
             zip.finish().unwrap();
         }
         buf.into_inner()
@@ -1209,6 +1403,58 @@ mod tests {
     #[test]
     fn rejects_non_zip() {
         assert!(odt_paragraphs(b"not a zip").is_err());
+    }
+
+    #[test]
+    fn odt_images_from_draw_image() {
+        let png: &[u8] = &[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01, 0x02];
+        let content = r#"<?xml version="1.0" encoding="UTF-8"?>
+<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+ xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"
+ xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"
+ xmlns:xlink="http://www.w3.org/1999/xlink" office:version="1.3">
+ <office:body><office:text>
+  <text:p>第一段</text:p>
+  <text:p>第二段<draw:frame><draw:image xlink:href="./Pictures/pic.png"/></draw:frame></text:p>
+ </office:text></office:body>
+</office:document-content>"#;
+        let bytes = build_odt_with_images(
+            "application/vnd.oasis.opendocument.text",
+            content,
+            &[("Pictures/pic.png", png)],
+        );
+        let imgs = odt_images(&bytes).unwrap();
+        assert_eq!(imgs.len(), 1, "應找到 1 張圖片：{:?}", imgs);
+        assert_eq!(imgs[0].paragraph, 1, "圖片應落在第 2 段（索引 1）");
+        assert_eq!(imgs[0].mime, "image/png");
+
+        use base64::Engine as _;
+        let decoded = base64::engine::general_purpose::STANDARD
+            .decode(&imgs[0].data)
+            .unwrap();
+        assert_eq!(decoded, png, "base64 解回應與原始 bytes 相同");
+    }
+
+    #[test]
+    fn odt_images_emf_mime() {
+        let emf: &[u8] = &[1, 2, 3, 4];
+        let content = r#"<?xml version="1.0" encoding="UTF-8"?>
+<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+ xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"
+ xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"
+ xmlns:xlink="http://www.w3.org/1999/xlink" office:version="1.3">
+ <office:body><office:text>
+  <text:p><draw:image xlink:href="./Pictures/pic.emf"/></text:p>
+ </office:text></office:body>
+</office:document-content>"#;
+        let bytes = build_odt_with_images(
+            "application/vnd.oasis.opendocument.text",
+            content,
+            &[("Pictures/pic.emf", emf)],
+        );
+        let imgs = odt_images(&bytes).unwrap();
+        assert_eq!(imgs.len(), 1);
+        assert_eq!(imgs[0].mime, "image/x-emf");
     }
 
     #[test]

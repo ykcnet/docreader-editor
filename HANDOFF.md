@@ -12,6 +12,7 @@
 - 0.1.8 已發版：Windows 7.38 MB、APK 19.0 MB，APK 已實機安裝
 - 0.1.8 內容：DOCX 內嵌圖片（段落下方原圖、點擊全螢幕、EMF/WMF 提示）、
   修正點圖時同時進入段落編輯並跳出鍵盤、全螢幕圖放大到滿版
+- **未發版**：ODT／PPTX 內嵌圖片（段落／投影片下方顯示、點擊全螢幕，已雙平台驗證）
 
 ## 目前狀態：階段 0–6 主體完成
 
@@ -90,6 +91,9 @@
 | DOCX 圖片（Android 0.1.8） | 圖片在段落下方、點擊全螢幕且不跳出鍵盤 | `and-198-docx-image-018.png`、`and-199-img-full-018.png` |
 | DOCX EMF/WMF 提示 | EMF 圖片顯示「無法在 App 內預覽」 | `and-196-docx-emf.png` |
 | DOCX 圖片（Windows） | 段落下方顯示原圖 | `win-200-docx-image.png` |
+| ODT 圖片（Android） | 段落下方顯示、點擊全螢幕 | `and-201-odt-image.png`、`and-202-odt-full.png` |
+| PPTX 圖片（Android） | 投影片卡片內顯示、點擊全螢幕 | `and-203-pptx-image.png`、`and-204-pptx-full.png` |
+| ODT／PPTX 圖片（Windows） | 段落／投影片下方顯示 | `win-205-odt-image.png`、`win-206-pptx-image.png` |
 
 ## [限制] 已知問題
 
@@ -110,7 +114,8 @@
 - PPTX：不支援新增形狀（頁序重排已支援）
 - ODP：不支援頁面重排；`.odp` 在 Android 選檔器「最近」可能看不到
   （MIME 未登記，已改為不限制檔案類型）
-- DOCX / ODT / ODP / PPTX：只改文字，不動版面；段落內局部樣式會被統一
+- DOCX / ODT / PPTX：只改文字，不動版面；段落內局部樣式會被統一；圖片唯讀、不隨文字移動
+- ODP：仍只顯示文字，尚未支援圖片
 - PDF：搜尋不支援跨 text span 的長字串高亮
 
 ### 建置
@@ -149,15 +154,14 @@
 
 ## [待決] 下一步
 
-1. **ODT／PPTX 內嵌圖片**：目前仍只有純文字，可比照 DOCX 的 `images()` 做法
-2. **PDF 圖片問題**：需使用者提供「照片看不到」的 PDF 樣本才能重現
-3. **Android 實機驗證 `.doc` 唯讀**（尚未手動確認）
-4. **Windows Authenticode 憑證**（可選）
-5. **Android gen 目錄的修改**
+1. **PDF 圖片問題**：需使用者提供「照片看不到」的 PDF 樣本才能重現
+2. **Android 實機驗證 `.doc` 唯讀**（尚未手動確認）
+3. **Windows Authenticode 憑證**（可選）
+4. **Android gen 目錄的修改**
    - `MainActivity.kt`（insets、VIEW／SEND 接收）會被 `tauri android init` 覆蓋
    - `AndroidManifest.xml` 每次 `tauri android build` 都會重生；
      需在 build 後跑 `tools\patch-android-manifest.ps1` 再 gradle
-6. **發版流程**：三個版本號 → `TAURI_SIGNING_PRIVATE_KEY=… pnpm tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'`
+5. **發版流程**：三個版本號 → `TAURI_SIGNING_PRIVATE_KEY=… pnpm tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'`
    → 用 `.sig` 組 `latest.json` → 建 release 並上傳 exe／latest.json／sig／APK
 
 （PDF 標註、Markdown 四種檢視、ODS 重複列/欄、`.doc` 唯讀、新檔／自動存檔／關閉、
@@ -230,6 +234,8 @@ powershell -File tools\Build-Release.ps1 -Version 0.1.0
 `sample-big5-crlf.txt`、`sample-utf8-bom.txt`、`sample-md-demo.md`、
 `sample-3pages.pdf`、`sample.docx`、`sample.xlsx`、`sample.pptx`、
 `sample-odt.odt`、`sample-ods.ods`、`sample-odp.odp`、
+`sample-docx-image.docx`、`sample-docx-emf.docx`、
+`sample-odt-image.odt`、`sample-pptx-image.pptx`（內嵌圖片測試用）、
 `odf-src/`（ODF 的 XML 原始內容）
 
 裝置路徑：`/sdcard/Download/DocReaderTest/`
