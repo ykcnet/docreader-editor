@@ -937,6 +937,42 @@ textarea {
   border-color: var(--border);
 }
 
+/* DOCX 內嵌圖片 */
+.docx-img {
+  display: block;
+  max-width: 100%;
+  margin-top: 8px;
+  border-radius: 8px;
+  cursor: zoom-in;
+}
+
+.docx-img-unsupported {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.img-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(0, 0, 0, 0.92);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+}
+
+.img-modal[hidden] {
+  display: none;
+}
+
+.img-modal img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
 .docx-item.editing {
   border-color: var(--accent);
   background: #1b2029;

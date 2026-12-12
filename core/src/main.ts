@@ -16,6 +16,7 @@ import initMdrender, {
 } from "../pkg/mdrender/mdrender";
 import initDocx, {
   doc_paragraphs_js,
+  docx_images_js,
   list_paragraphs,
   replace_paragraph_text,
   version as docxVersion,
@@ -64,6 +65,54 @@ interface DocxParagraph {
   index: number;
   text: string;
   original: string;
+}
+
+interface DocxImage {
+  paragraph: number;
+  mime: string;
+  data: string;
+}
+
+/** DOCX 內嵌圖片：段落索引 → Blob URL（EMF/WMF 以 unsupported 標記） */
+let docxImagesByPara = new Map<number, { url: string; unsupported: boolean }[]>();
+let docxImageUrls: string[] = [];
+
+function clearDocxImages(): void {
+  for (const url of docxImageUrls) {
+    if (url) URL.revokeObjectURL(url);
+  }
+  docxImageUrls = [];
+  docxImagesByPara = new Map();
+}
+
+function base64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function loadDocxImages(bytes: Uint8Array): void {
+  clearDocxImages();
+  try {
+    const list = docx_images_js(bytes) as DocxImage[];
+    for (const im of list) {
+      const arr = docxImagesByPara.get(im.paragraph) ?? [];
+      if (im.mime === "image/x-emf") {
+        arr.push({ url: "", unsupported: true });
+      } else {
+        const url = URL.createObjectURL(
+          new Blob([base64ToBytes(im.data) as BlobPart], { type: im.mime }),
+        );
+        docxImageUrls.push(url);
+        arr.push({ url, unsupported: false });
+      }
+      docxImagesByPara.set(im.paragraph, arr);
+    }
+  } catch (e) {
+    // 圖片解析失敗不影響文字閱讀
+    console.warn("DOCX 圖片載入失敗", e);
+  }
 }
 
 /** PDF 超過這個大小就先提醒使用者 */
@@ -506,6 +555,27 @@ function renderDocxList(editing: number | null = null): void {
       const text = document.createElement("div");
       text.className = "docx-text";
       text.textContent = p.text;
+
+      const imgs = docxImagesByPara.get(p.index);
+      if (imgs?.length) {
+        for (const im of imgs) {
+          if (im.unsupported) {
+            const note = document.createElement("div");
+            note.className = "docx-img-unsupported";
+            note.textContent = "（此圖片格式 EMF／WMF 無法在 App 內預覽）";
+            text.appendChild(note);
+            continue;
+          }
+          const img = document.createElement("img");
+          img.className = "docx-img";
+          img.src = im.url;
+          img.loading = "lazy";
+          img.alt = "文件圖片";
+          img.addEventListener("click", () => showImage(im.url));
+          text.appendChild(img);
+        }
+      }
+
       item.appendChild(text);
     }
 
@@ -533,6 +603,7 @@ async function openDocx(file: {
       text: p.text,
       original: p.text,
     }));
+    loadDocxImages(file.bytes);
     state.path = file.path || null;
     state.name = file.name;
     state.size = file.bytes.length;
@@ -556,6 +627,7 @@ async function openDoc(file: {
 }): Promise<void> {
   try {
     const list = doc_paragraphs_js(file.bytes) as DocxParagraph[];
+    clearDocxImages();
     docxBytes = null;
     docxParagraphs = list.map((p) => ({
       index: p.index,
@@ -1870,6 +1942,17 @@ window.addEventListener("blur", () => void flushAutoSave());
 
 // ---------- 關閉檔案 ----------
 
+/** 圖片全螢幕預覽 */
+function showImage(url: string): void {
+  $<HTMLImageElement>("img-full").src = url;
+  $("img-modal").hidden = false;
+}
+
+$("img-modal").addEventListener("click", () => {
+  $("img-modal").hidden = true;
+  $<HTMLImageElement>("img-full").removeAttribute("src");
+});
+
 /** 吃下其他 App 帶入的檔案（開啟方式／分享） */
 async function openLaunchFile(): Promise<void> {
   const launch = await gateway.takeLaunchFile();
@@ -1890,6 +1973,7 @@ document.addEventListener("visibilitychange", () => {
 /** 關閉目前檔案：清空編輯區，回到未開啟狀態 */
 async function closeFile(): Promise<void> {
   await flushAutoSave();
+  clearDocxImages();
   viewer?.destroy();
   viewer = null;
   docxBytes = null;

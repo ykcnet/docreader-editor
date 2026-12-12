@@ -132,6 +132,11 @@
 - 用 `adb push` 覆蓋手機上的檔案後，Android 的「最近／下載」可能看不到，
   需補一次掃描：
   `adb shell content call --uri content://media --method scan_file --arg <路徑>`
+- **`M:\dev\shared\secrets` 的檔案名稱目前是「同名資料夾包一層」**：
+  真正的金鑰在 `docreader-release.jks\docreader-release.jks`、
+  密碼在 `docreader-release-password.txt\...`、更新金鑰在
+  `docreader-updater.key\...`。外層同名檔案只有 1 byte，不能拿來簽章。
+  打包時請用內層路徑。
 - **`tauri android build` 會重新產生 `AndroidManifest.xml`**，把「開啟方式」
   過濾器洗掉。建置後、gradle 前要執行：
   `powershell -File tools\patch-android-manifest.ps1`

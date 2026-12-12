@@ -10,6 +10,7 @@
 //! 最小驗證階段先只處理最常見的本文段落。
 
 use serde::Serialize;
+use std::collections::HashMap;
 use std::io::{Cursor, Read, Write};
 use wasm_bindgen::prelude::*;
 use zip::write::SimpleFileOptions;
@@ -308,6 +309,126 @@ fn rebuild_zip(docx: &[u8], document_xml: &str) -> Result<Vec<u8>, String> {
     Ok(out.into_inner())
 }
 
+// ---------- 內嵌圖片（唯讀顯示用）----------
+
+const RELS_XML: &str = "word/_rels/document.xml.rels";
+const MAX_IMAGES: usize = 40;
+const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DocxImage {
+    /// 圖片出現在第幾段（0 起算）
+    pub paragraph: u32,
+    pub mime: String,
+    /// base64（前端轉成 Blob URL）
+    pub data: String,
+}
+
+fn attr_value<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+    let needle = format!("{name}=\"");
+    let start = tag.find(&needle)? + needle.len();
+    let end = tag[start..].find('"')? + start;
+    Some(&tag[start..end])
+}
+
+fn image_mime(path: &str) -> &'static str {
+    let p = path.to_ascii_lowercase();
+    if p.ends_with(".png") {
+        "image/png"
+    } else if p.ends_with(".jpg") || p.ends_with(".jpeg") {
+        "image/jpeg"
+    } else if p.ends_with(".gif") {
+        "image/gif"
+    } else if p.ends_with(".bmp") {
+        "image/bmp"
+    } else if p.ends_with(".webp") {
+        "image/webp"
+    } else if p.ends_with(".svg") {
+        "image/svg+xml"
+    } else if p.ends_with(".emf") || p.ends_with(".wmf") {
+        // 瀏覽器不支援 EMF/WMF，前端會顯示占位
+        "image/x-emf"
+    } else {
+        "application/octet-stream"
+    }
+}
+
+/// 取出 DOCX 內嵌圖片，附上所在的段落索引（唯讀）。
+pub fn images(docx: &[u8]) -> Result<Vec<DocxImage>, String> {
+    let mut archive =
+        ZipArchive::new(Cursor::new(docx)).map_err(|e| format!("不是有效的 ZIP：{e}"))?;
+
+    let mut xml = String::new();
+    archive
+        .by_name(DOCUMENT_XML)
+        .map_err(|_| format!("找不到 {DOCUMENT_XML}（可能不是 .docx）"))?
+        .read_to_string(&mut xml)
+        .map_err(|e| format!("讀取 {DOCUMENT_XML} 失敗：{e}"))?;
+
+    let mut rels = String::new();
+    if let Ok(mut f) = archive.by_name(RELS_XML) {
+        let _ = f.read_to_string(&mut rels);
+    }
+    let mut rel_map: HashMap<String, String> = HashMap::new();
+    let mut i = 0usize;
+    while let Some(rel) = rels[i..].find("<Relationship") {
+        let start = i + rel;
+        let te = find_tag_end(&rels, start);
+        let tag = &rels[start..te];
+        if let (Some(id), Some(target)) = (attr_value(tag, "Id"), attr_value(tag, "Target")) {
+            rel_map.insert(id.to_string(), target.to_string());
+        }
+        i = te;
+    }
+
+    let spans = paragraph_spans(&xml);
+    let mut out = Vec::new();
+    'outer: for (idx, (s, e)) in spans.iter().enumerate() {
+        let inner = &xml[*s..*e];
+        let mut search = 0usize;
+        while let Some(pos) = inner[search..].find("r:embed=\"") {
+            let start = search + pos + "r:embed=\"".len();
+            let Some(rel_end) = inner[start..].find('"') else {
+                break;
+            };
+            let rid = &inner[start..start + rel_end];
+            search = start + rel_end + 1;
+            let Some(target) = rel_map.get(rid) else {
+                continue;
+            };
+
+            let mut path = target.trim_start_matches('/').to_string();
+            while let Some(rest) = path.strip_prefix("../") {
+                path = rest.to_string();
+            }
+            if !path.starts_with("word/") {
+                path = format!("word/{path}");
+            }
+
+            let Ok(mut file) = archive.by_name(&path) else {
+                continue;
+            };
+            if file.size() as usize > MAX_IMAGE_BYTES {
+                continue;
+            }
+            let mut buf = Vec::with_capacity(file.size() as usize);
+            if file.read_to_end(&mut buf).is_err() {
+                continue;
+            }
+            use base64::Engine as _;
+            out.push(DocxImage {
+                paragraph: idx as u32,
+                mime: image_mime(&path).to_string(),
+                data: base64::engine::general_purpose::STANDARD.encode(&buf),
+            });
+            if out.len() >= MAX_IMAGES {
+                break 'outer;
+            }
+        }
+    }
+    Ok(out)
+}
+
 // ---------- 舊版 Word（.doc，Word 97-2003）唯讀 ----------
 
 fn doc_u16(b: &[u8], o: usize) -> u16 {
@@ -487,6 +608,12 @@ pub fn list_paragraphs(bytes: &[u8]) -> Result<JsValue, JsValue> {
 #[wasm_bindgen]
 pub fn doc_paragraphs_js(bytes: &[u8]) -> Result<JsValue, JsValue> {
     let list = doc_paragraphs(bytes).map_err(|e| JsValue::from_str(&e))?;
+    serde_wasm_bindgen::to_value(&list).map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+#[wasm_bindgen]
+pub fn docx_images_js(bytes: &[u8]) -> Result<JsValue, JsValue> {
+    let list = images(bytes).map_err(|e| JsValue::from_str(&e))?;
     serde_wasm_bindgen::to_value(&list).map_err(|e| JsValue::from_str(&e.to_string()))
 }
 
