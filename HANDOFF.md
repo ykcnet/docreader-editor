@@ -1,15 +1,17 @@
 # HANDOFF.md
 
-- 更新日期：2026-12-09
+- 更新日期：2026-12-12
 - 專案根目錄：`M:\dev\projects\DocReader-Editor`
 - 遠端：`https://github.com/ykcnet/docreader-editor`（公開，分支 `main`）
 - 版本：`0.1.7`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.7`）
-- 最新 commit：`661edd5`（工作區乾淨）
+- 最新 commit：`fbbc52f`（工作區乾淨）
 - 進度摘要：PDF 標註（錨定／匯入／改色／批次）、Markdown 四種檢視、
   ODS 重複列欄編輯、舊版 `.doc` 唯讀、新檔（TXT／MD）＋自動存檔＋關閉、
-  Android「開啟方式／分享」、updater 多次發版與雙平台提示、Android 正式簽章金鑰
+  Android「開啟方式／分享」、DOCX 內嵌圖片顯示、
+  updater 多次發版與雙平台提示、Android 正式簽章金鑰
 - 0.1.7 已發版：Windows 7.37 MB、APK 19.05 MB，均已實機安裝；
   APK 已確認含 24 個 content:// 過濾器
+- **未發版**：DOCX 內嵌圖片（`fbbc52f`），手機已裝開發版 0.1.7
 
 ## 目前狀態：階段 0–6 主體完成
 
@@ -144,18 +146,23 @@
 
 ## [待決] 下一步
 
-1. **Windows Authenticode 憑證**（可選）：需購買憑證才能消除 SmartScreen 警告
-2. **Android 實機驗證 `.doc` 唯讀**（尚未手動確認）
-3. **Android gen 目錄的修改**
+1. **DOCX 圖片：實機驗證**（`fbbc52f` 已裝開發版）
+   - 測試檔已推到手機 `下載/DocReaderTest/sample-docx-image.docx`
+   - 確認圖片顯示在段落下方、點擊可全螢幕；EMF/WMF 會顯示提示
+   - 通過後發 **0.1.8**（版本號三個檔案＋updater 簽章＋release＋APK）
+2. **ODT／PPTX 內嵌圖片**：目前仍只有純文字，可比照 DOCX 的 `images()` 做法
+3. **PDF 圖片問題**：需使用者提供「照片看不到」的 PDF 樣本才能重現
+4. **Android 實機驗證 `.doc` 唯讀**（尚未手動確認）
+5. **Windows Authenticode 憑證**（可選）
+6. **Android gen 目錄的修改**
    - `MainActivity.kt`（insets、VIEW／SEND 接收）會被 `tauri android init` 覆蓋
    - `AndroidManifest.xml` 每次 `tauri android build` 都會重生；
      需在 build 後跑 `tools\patch-android-manifest.ps1` 再 gradle
-   - 0.1.7 起的 APK 已內建過濾器（24 個 content:// 條目）
-4. **下次發版**：三個版本號 → `TAURI_SIGNING_PRIVATE_KEY=… pnpm tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'`
+7. **發版流程**：三個版本號 → `TAURI_SIGNING_PRIVATE_KEY=… pnpm tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'`
    → 用 `.sig` 組 `latest.json` → 建 release 並上傳 exe／latest.json／sig／APK
 
 （PDF 標註、Markdown 四種檢視、ODS 重複列/欄、`.doc` 唯讀、新檔／自動存檔／關閉、
-Android 開啟方式／分享、雙平台更新提示皆完成；0.1.6 已發布並安裝）
+Android 開啟方式／分享、DOCX 圖片、雙平台更新提示皆完成；0.1.7 已發布並安裝）
 
 ## 環境需求
 
