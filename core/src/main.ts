@@ -571,7 +571,11 @@ function renderDocxList(editing: number | null = null): void {
           img.src = im.url;
           img.loading = "lazy";
           img.alt = "文件圖片";
-          img.addEventListener("click", () => showImage(im.url));
+          img.addEventListener("click", (e) => {
+            // 不要冒泡到段落，否則會同時進入編輯並跳出鍵盤
+            e.stopPropagation();
+            showImage(im.url);
+          });
           text.appendChild(img);
         }
       }

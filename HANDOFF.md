@@ -3,15 +3,15 @@
 - 更新日期：2026-12-12
 - 專案根目錄：`M:\dev\projects\DocReader-Editor`
 - 遠端：`https://github.com/ykcnet/docreader-editor`（公開，分支 `main`）
-- 版本：`0.1.7`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.7`）
-- 最新 commit：`fbbc52f`（工作區乾淨）
+- 版本：`0.1.8`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.8`）
+- 最新 commit：（本版發版 commit，見 `git log -1`）
 - 進度摘要：PDF 標註（錨定／匯入／改色／批次）、Markdown 四種檢視、
   ODS 重複列欄編輯、舊版 `.doc` 唯讀、新檔（TXT／MD）＋自動存檔＋關閉、
   Android「開啟方式／分享」、DOCX 內嵌圖片顯示、
   updater 多次發版與雙平台提示、Android 正式簽章金鑰
-- 0.1.7 已發版：Windows 7.37 MB、APK 19.05 MB，均已實機安裝；
-  APK 已確認含 24 個 content:// 過濾器
-- **未發版**：DOCX 內嵌圖片（`fbbc52f`），手機已裝開發版 0.1.7
+- 0.1.8 已發版：Windows 7.38 MB、APK 19.0 MB，APK 已實機安裝
+- 0.1.8 內容：DOCX 內嵌圖片（段落下方原圖、點擊全螢幕、EMF/WMF 提示）、
+  修正點圖時同時進入段落編輯並跳出鍵盤、全螢幕圖放大到滿版
 
 ## 目前狀態：階段 0–6 主體完成
 
@@ -87,6 +87,9 @@
 | 鍵盤遮擋 | 手機開鍵盤後文件可捲到底，最後一行在鍵盤上方 | `and-169-ime-scrolled.png` |
 | Windows NSIS 安裝檔 | 3.94 MB，腳本含 APP_ASSOCIATE | `docs/adr-0008-packaging.md` |
 | Windows 高 DPI | `PerMonitorV2`，控制項完整可見 | `docs/evidence/win-odp.png` |
+| DOCX 圖片（Android 0.1.8） | 圖片在段落下方、點擊全螢幕且不跳出鍵盤 | `and-198-docx-image-018.png`、`and-199-img-full-018.png` |
+| DOCX EMF/WMF 提示 | EMF 圖片顯示「無法在 App 內預覽」 | `and-196-docx-emf.png` |
+| DOCX 圖片（Windows） | 段落下方顯示原圖 | `win-200-docx-image.png` |
 
 ## [限制] 已知問題
 
@@ -146,23 +149,19 @@
 
 ## [待決] 下一步
 
-1. **DOCX 圖片：實機驗證**（`fbbc52f` 已裝開發版）
-   - 測試檔已推到手機 `下載/DocReaderTest/sample-docx-image.docx`
-   - 確認圖片顯示在段落下方、點擊可全螢幕；EMF/WMF 會顯示提示
-   - 通過後發 **0.1.8**（版本號三個檔案＋updater 簽章＋release＋APK）
-2. **ODT／PPTX 內嵌圖片**：目前仍只有純文字，可比照 DOCX 的 `images()` 做法
-3. **PDF 圖片問題**：需使用者提供「照片看不到」的 PDF 樣本才能重現
-4. **Android 實機驗證 `.doc` 唯讀**（尚未手動確認）
-5. **Windows Authenticode 憑證**（可選）
-6. **Android gen 目錄的修改**
+1. **ODT／PPTX 內嵌圖片**：目前仍只有純文字，可比照 DOCX 的 `images()` 做法
+2. **PDF 圖片問題**：需使用者提供「照片看不到」的 PDF 樣本才能重現
+3. **Android 實機驗證 `.doc` 唯讀**（尚未手動確認）
+4. **Windows Authenticode 憑證**（可選）
+5. **Android gen 目錄的修改**
    - `MainActivity.kt`（insets、VIEW／SEND 接收）會被 `tauri android init` 覆蓋
    - `AndroidManifest.xml` 每次 `tauri android build` 都會重生；
      需在 build 後跑 `tools\patch-android-manifest.ps1` 再 gradle
-7. **發版流程**：三個版本號 → `TAURI_SIGNING_PRIVATE_KEY=… pnpm tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'`
+6. **發版流程**：三個版本號 → `TAURI_SIGNING_PRIVATE_KEY=… pnpm tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'`
    → 用 `.sig` 組 `latest.json` → 建 release 並上傳 exe／latest.json／sig／APK
 
 （PDF 標註、Markdown 四種檢視、ODS 重複列/欄、`.doc` 唯讀、新檔／自動存檔／關閉、
-Android 開啟方式／分享、DOCX 圖片、雙平台更新提示皆完成；0.1.7 已發布並安裝）
+Android 開啟方式／分享、DOCX 圖片、雙平台更新提示皆完成；0.1.8 已發布並安裝）
 
 ## 環境需求
 

@@ -1,6 +1,6 @@
 [package]
 name = "docreader-editor"
-version = "0.1.7"
+version = "0.1.8"
 description = "DocReader Editor"
 authors = ["you"]
 edition = "2021"
