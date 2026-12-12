@@ -3,16 +3,15 @@
 - 更新日期：2026-12-12
 - 專案根目錄：`M:\dev\projects\DocReader-Editor`
 - 遠端：`https://github.com/ykcnet/docreader-editor`（公開，分支 `main`）
-- 版本：`0.1.8`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.8`）
-- 最新 commit：`d0d6032`（工作區乾淨）
+- 版本：`0.1.9`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.9`）
+- 最新 commit：`ceed555`（工作區乾淨）
 - 進度摘要：PDF 標註（錨定／匯入／改色／批次）、Markdown 四種檢視、
   ODS 重複列欄編輯、舊版 `.doc` 唯讀、新檔（TXT／MD）＋自動存檔＋關閉、
-  Android「開啟方式／分享」、DOCX 內嵌圖片顯示、
+  Android「開啟方式／分享」、DOCX／ODT／PPTX 內嵌圖片顯示、
   updater 多次發版與雙平台提示、Android 正式簽章金鑰
-- 0.1.8 已發版：Windows 7.38 MB、APK 19.0 MB，APK 已實機安裝
-- 0.1.8 內容：DOCX 內嵌圖片（段落下方原圖、點擊全螢幕、EMF/WMF 提示）、
-  修正點圖時同時進入段落編輯並跳出鍵盤、全螢幕圖放大到滿版
-- **未發版**：ODT／PPTX 內嵌圖片（段落／投影片下方顯示、點擊全螢幕，已雙平台驗證）
+- 0.1.9 已發版：Windows 7.39 MB、APK 19.0 MB，均已安裝／實機驗證
+- 0.1.9 內容：ODT／PPTX 內嵌圖片（段落與投影片卡片內顯示、點擊全螢幕、
+  EMF/WMF 提示），圖片唯讀不影響文字編輯與投影片排序
 
 ## 目前狀態：階段 0–6 主體完成
 
@@ -94,6 +93,7 @@
 | ODT 圖片（Android） | 段落下方顯示、點擊全螢幕 | `and-201-odt-image.png`、`and-202-odt-full.png` |
 | PPTX 圖片（Android） | 投影片卡片內顯示、點擊全螢幕 | `and-203-pptx-image.png`、`and-204-pptx-full.png` |
 | ODT／PPTX 圖片（Windows） | 段落／投影片下方顯示 | `win-205-odt-image.png`、`win-206-pptx-image.png` |
+| 0.1.9 安裝 | Windows NSIS 靜默安裝後 `FileVersion=0.1.9`；APK `versionName=0.1.9` | 無 |
 
 ## [限制] 已知問題
 
@@ -146,7 +146,12 @@
   真正的金鑰在 `docreader-release.jks\docreader-release.jks`、
   密碼在 `docreader-release-password.txt\...`、更新金鑰在
   `docreader-updater.key\...`。外層同名檔案只有 1 byte，不能拿來簽章。
-  打包時請用內層路徑。
+  打包時請用內層路徑。密碼檔內容是四行 `storepass=… / keypass=… /
+  alias=… / keystore=…`，用 `env:KS_PASS` 等環境變數傳給 `apksigner`
+  （直接 `--ks-pass pass:…` 遇到特殊字元會失敗）。
+- **本機沒有 `gh`**：發 release 用 `git credential fill` 取得 github.com 的
+  token，再打 GitHub REST API（建立 release＋上傳 assets）；tag 先推、release
+  後建，`latest.json` 最後上傳。
 - **`tauri android build` 會重新產生 `AndroidManifest.xml`**，把「開啟方式」
   過濾器洗掉。建置後、gradle 前要執行：
   `powershell -File tools\patch-android-manifest.ps1`
