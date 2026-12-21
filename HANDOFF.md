@@ -4,7 +4,7 @@
 - 專案根目錄：`M:\dev\projects\DocReader-Editor`
 - 遠端：`https://github.com/ykcnet/docreader-editor`（公開，分支 `main`）
 - 版本：`0.1.9`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.9`）
-- 最新 commit：`ceed555`（工作區乾淨；列印功能尚未 commit／發版）
+- 最新 commit：`09d042f`（工作區乾淨；列印功能已 commit、尚未發版）
 - 進度摘要：PDF 標註（錨定／匯入／改色／批次）、Markdown 四種檢視、
   ODS 重複列欄編輯、舊版 `.doc` 唯讀、新檔（TXT／MD）＋自動存檔＋關閉、
   Android「開啟方式／分享」、DOCX／ODT／PPTX 內嵌圖片顯示、
