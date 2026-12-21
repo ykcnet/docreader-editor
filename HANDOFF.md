@@ -3,8 +3,8 @@
 - 更新日期：2026-12-21
 - 專案根目錄：`M:\dev\projects\DocReader-Editor`
 - 遠端：`https://github.com/ykcnet/docreader-editor`（公開，分支 `main`）
-- 版本：`0.1.9`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.9`）
-- 最新 commit：`09d042f`（工作區乾淨；列印功能已 commit、尚未發版）
+- 版本：`0.1.10`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.10`）
+- 最新 commit：`1248434`（工作區乾淨）
 - 進度摘要：PDF 標註（錨定／匯入／改色／批次）、Markdown 四種檢視、
   ODS 重複列欄編輯、舊版 `.doc` 唯讀、新檔（TXT／MD）＋自動存檔＋關閉、
   Android「開啟方式／分享」、DOCX／ODT／PPTX 內嵌圖片顯示、
@@ -12,8 +12,8 @@
 - 0.1.9 已發版：Windows 7.39 MB、APK 19.0 MB，均已安裝／實機驗證
 - 0.1.9 內容：ODT／PPTX 內嵌圖片（段落與投影片卡片內顯示、點擊全螢幕、
   EMF/WMF 提示），圖片唯讀不影響文字編輯與投影片排序
-- **未發版**：列印功能（⋯ 選單「列印」或 Ctrl+P；全格式列印、Windows 自動偵測
-  印表機清單、Android 用系統列印服務；已雙平台驗證）
+- 0.1.10 已發版：Windows 7.42 MB、APK 20.05 MB，均已安裝；內容為列印功能
+  （⋯ 選單「列印」／Ctrl+P、印表機自動偵測、全格式列印、Android 系統列印服務）
 
 ## 目前狀態：階段 0–6 主體完成
 
@@ -100,6 +100,7 @@
 | 列印：Windows 系統對話框 | WebView2 列印預覽顯示段落＋圖片 | `win-print-04.png` |
 | 列印：Windows 直接列印 | PrintAsync 送 Microsoft Print to PDF，輸出 PDF 開啟後內容正確（DOCX／PDF／PPTX／XLSX） | `win-print-06.png`、`win-print-09.png` |
 | 列印：Android 系統列印 | PrintManager 開啟系統列印，HP 印表機被系統偵測；儲存為 PDF 內容正確 | `and-print-03.png`、`and-print-04.png`、`and-print-07.png`、`and-print-08.png` |
+| 0.1.10 安裝 | Windows 靜默安裝後 `FileVersion=0.1.10`；APK `versionName=0.1.10`，App 顯示 v0.1.10 | `and-209-0110.png` |
 
 ## [限制] 已知問題
 
