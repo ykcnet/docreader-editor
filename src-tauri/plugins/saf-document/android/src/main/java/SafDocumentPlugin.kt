@@ -2,12 +2,31 @@ package tw.ykc.docreader.saf
 
 import android.app.Activity
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
+import android.graphics.Color
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
 import android.os.Build
+import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.os.ParcelFileDescriptor
+import android.print.PageRange
+import android.print.PrintAttributes
+import android.print.PrintDocumentAdapter
+import android.print.PrintManager
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.view.ViewGroup
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.result.ActivityResult
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicBoolean
+import org.json.JSONArray
 import app.tauri.Logger
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
@@ -175,6 +194,205 @@ class SafDocumentPlugin(private val activity: Activity) : Plugin(activity) {
     ret.put("name", parts.getOrElse(1) { "" })
     ret.put("size", 0)
     invoke.resolve(ret)
+  }
+
+  // ---------- 列印 ----------
+
+  private var printWebView: WebView? = null
+
+  /** 以 mDNS 偵測區網 IPP／AirPrint 印表機（約 2.5 秒）。 */
+  @Command
+  fun listPrinters(invoke: Invoke) {
+    val manager = try {
+      activity.getSystemService(Context.NSD_SERVICE) as? NsdManager
+    } catch (_: Exception) {
+      null
+    }
+    if (manager == null) {
+      val ret = JSObject()
+      ret.put("printers", JSONArray())
+      invoke.resolve(ret)
+      return
+    }
+    val main = Handler(Looper.getMainLooper())
+    // mDNS 多播在某些 Wi-Fi 驅動上需要 MulticastLock 才收得到回應
+    val multicastLock = try {
+      val wifi = activity.applicationContext.getSystemService(Context.WIFI_SERVICE) as? android.net.wifi.WifiManager
+      wifi?.createMulticastLock("docreader-mdns")?.apply {
+        setReferenceCounted(false)
+        acquire()
+      }
+    } catch (_: Exception) {
+      null
+    }
+    val found = mutableListOf<JSObject>()
+    val seen = mutableSetOf<String>()
+    val listeners = mutableListOf<NsdManager.DiscoveryListener>()
+    val queue = ConcurrentLinkedQueue<NsdServiceInfo>()
+    val resolving = AtomicBoolean(false)
+    val finished = AtomicBoolean(false)
+
+    fun respond() {
+      if (!finished.compareAndSet(false, true)) return
+      for (l in listeners) {
+        try { manager.stopServiceDiscovery(l) } catch (_: Exception) {}
+      }
+      try { if (multicastLock?.isHeld == true) multicastLock.release() } catch (_: Exception) {}
+      val arr = JSONArray()
+      synchronized(found) { for (p in found) arr.put(p) }
+      val ret = JSObject()
+      ret.put("printers", arr)
+      invoke.resolve(ret)
+    }
+
+    var resolveNext: (() -> Unit)? = null
+    resolveNext = next@{
+      if (finished.get()) {
+        // 已回應，不再解析
+        return@next
+      }
+      if (resolving.compareAndSet(false, true)) {
+        val next = queue.poll()
+        if (next == null) {
+          resolving.set(false)
+        } else {
+          try {
+            manager.resolveService(next, object : NsdManager.ResolveListener {
+              override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+                resolving.set(false)
+                resolveNext?.invoke()
+              }
+
+              override fun onServiceResolved(info: NsdServiceInfo) {
+                if (!finished.get()) {
+                  val host = info.host?.hostAddress
+                  if (host != null && host.isNotEmpty()) {
+                    val key = "${info.serviceName}|$host:${info.port}"
+                    synchronized(seen) {
+                      if (seen.add(key)) {
+                        val p = JSObject()
+                        p.put("name", info.serviceName)
+                        p.put("isDefault", false)
+                        p.put("detail", "網路印表機 $host:${info.port}")
+                        synchronized(found) { found.add(p) }
+                      }
+                    }
+                  }
+                }
+                resolving.set(false)
+                resolveNext?.invoke()
+              }
+            })
+          } catch (_: Exception) {
+            resolving.set(false)
+            resolveNext?.invoke()
+          }
+        }
+      }
+    }
+
+    val types = listOf("_ipp._tcp", "_ipps._tcp", "_pdl-datastream._tcp", "_printer._tcp")
+    for (type in types) {
+      val listener = object : NsdManager.DiscoveryListener {
+        override fun onDiscoveryStarted(regType: String) {}
+
+        override fun onServiceFound(service: NsdServiceInfo) {
+          queue.add(service)
+          resolveNext?.invoke()
+        }
+
+        override fun onServiceLost(service: NsdServiceInfo) {}
+
+        override fun onDiscoveryStopped(serviceType: String) {}
+
+        override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
+          try { manager.stopServiceDiscovery(this) } catch (_: Exception) {}
+        }
+
+        override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {}
+      }
+      listeners.add(listener)
+      try {
+        manager.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, listener)
+      } catch (_: Exception) {
+      }
+    }
+    main.postDelayed({ respond() }, 2500)
+  }
+
+  /** 用系統列印服務（PrintManager）開啟列印對話框；html 需自包含（圖片用 data URL）。 */
+  @Command
+  fun printHtml(invoke: Invoke) {
+    val args = invoke.getArgs()
+    val html = args.optString("html", "")
+    val jobName = args.optString("jobName", "").ifBlank { "DocReader" }
+    if (html.isBlank()) {
+      invoke.reject("沒有可列印的內容")
+      return
+    }
+    activity.runOnUiThread {
+      try {
+        val root = activity.findViewById<ViewGroup>(android.R.id.content)
+        val web = WebView(activity)
+        web.setBackgroundColor(Color.WHITE)
+        root.addView(web, ViewGroup.LayoutParams(1, 1))
+        printWebView = web
+        web.webViewClient = object : WebViewClient() {
+          override fun onPageFinished(view: WebView, url: String?) {
+            // 等版面與內嵌圖片穩定後再交給列印框架
+            view.postDelayed({
+              try {
+                val pm = activity.getSystemService(Context.PRINT_SERVICE) as PrintManager
+                val base = view.createPrintDocumentAdapter(jobName)
+                val adapter = object : PrintDocumentAdapter() {
+                  override fun onStart() {
+                    base.onStart()
+                  }
+
+                  override fun onLayout(
+                    oldAttributes: PrintAttributes?,
+                    newAttributes: PrintAttributes?,
+                    cancellationSignal: CancellationSignal?,
+                    callback: LayoutResultCallback?,
+                    extras: Bundle?
+                  ) {
+                    base.onLayout(oldAttributes, newAttributes, cancellationSignal, callback, extras)
+                  }
+
+                  override fun onWrite(
+                    pages: Array<out PageRange>?,
+                    destination: ParcelFileDescriptor?,
+                    cancellationSignal: CancellationSignal?,
+                    callback: WriteResultCallback?
+                  ) {
+                    base.onWrite(pages, destination, cancellationSignal, callback)
+                  }
+
+                  override fun onFinish() {
+                    base.onFinish()
+                    root.post {
+                      try { root.removeView(view) } catch (_: Exception) {}
+                    }
+                    if (printWebView === view) printWebView = null
+                  }
+                }
+                val attrs = PrintAttributes.Builder()
+                  .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+                  .build()
+                pm.print(jobName, adapter, attrs)
+                invoke.resolve()
+              } catch (e: Exception) {
+                try { root.removeView(view) } catch (_: Exception) {}
+                invoke.reject("無法開啟列印：${e.message}")
+              }
+            }, 300)
+          }
+        }
+        web.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+      } catch (e: Exception) {
+        invoke.reject("無法開啟列印：${e.message}")
+      }
+    }
   }
 
   private fun resolveDocument(

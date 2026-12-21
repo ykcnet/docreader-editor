@@ -4,6 +4,8 @@ const COMMANDS: &[&str] = &[
     "create_in_downloads",
     "take_launch_document",
     "take_pending_create",
+    "print_list_printers",
+    "print_html",
 ];
 
 fn main() {

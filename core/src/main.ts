@@ -58,7 +58,8 @@ import {
   type NoteAnnot,
   type Rect,
 } from "./annotations/annotations";
-import type { PdfMode, PdfViewer } from "./viewers/pdf";
+import { renderPdfToImages, type PdfMode, type PdfViewer } from "./viewers/pdf";
+import { invoke } from "@tauri-apps/api/core";
 
 type DocKind = "txt" | "md" | "pdf" | "docx" | "doc" | "odf" | "xlsx" | "pptx";
 type ViewMode = "edit" | "preview" | "split" | "side";
@@ -217,6 +218,10 @@ let autoFit = true;
 /** DOCX：原始位元組與段落模型 */
 let docxBytes: Uint8Array | null = null;
 let docxParagraphs: DocxParagraph[] = [];
+/** PDF：原始位元組（列印算圖用） */
+let pdfBytes: Uint8Array | null = null;
+/** ODF 子類型（text=ODT／spreadsheet=ODS／presentation=ODP） */
+let odfKind: "text" | "spreadsheet" | "presentation" | null = null;
 
 /** ODT 段落編輯（沿用 DOCX 的段落 UI） */
 let odfBytes: Uint8Array | null = null;
@@ -490,6 +495,7 @@ async function openPdf(file: {
     }
   }
 
+  pdfBytes = file.bytes;
   state.path = file.path || null;
   state.name = file.name;
   state.size = file.bytes.length;
@@ -1096,6 +1102,7 @@ async function openOdf(file: {
     state.dirty = false;
 
     if (kindName === "text") {
+      odfKind = "text";
       // ODT：借用 DOCX 的段落編輯 UI（可改段落文字）
       const paras = odt_paragraphs_js(file.bytes) as OdtPara[];
       slideKind = null;
@@ -1120,6 +1127,7 @@ async function openOdf(file: {
     }
 
     if (kindName === "presentation") {
+      odfKind = "presentation";
       // ODP：投影片文字可編輯
       const slides = odp_slides_js(file.bytes) as OdpSlide[];
       setKind("odf", "odf");
@@ -1140,6 +1148,7 @@ async function openOdf(file: {
     }
 
     if (kindName === "spreadsheet") {
+      odfKind = "spreadsheet";
       await openOds(file);
       return;
     }
@@ -1765,6 +1774,8 @@ async function handleOpenedFile(file: {
 }): Promise<void> {
   // 切換檔案：清掉上一個檔的圖片 Blob URL
   clearImages();
+  pdfBytes = null;
+  odfKind = null;
 
   // 舊版 Excel／PowerPoint 尚未支援，明確拒絕（不要當純文字解碼）
   if (/\.(xls|ppt)$/i.test(file.name)) {
@@ -2034,6 +2045,341 @@ $("img-modal").addEventListener("click", () => {
   $<HTMLImageElement>("img-full").removeAttribute("src");
 });
 
+// ---------- 列印 ----------
+
+interface PrintPrinter {
+  name: string;
+  isDefault: boolean;
+  detail: string;
+}
+
+const PRINT_CSS = `
+@page { size: A4; margin: 14mm; }
+.print-doc {
+  font-family: "Microsoft JhengHei", "Noto Sans TC", "PingFang TC", sans-serif;
+  color: #111;
+  background: #fff;
+  font-size: 11pt;
+  line-height: 1.6;
+}
+.print-doc h1 { font-size: 20pt; margin: 0.6em 0 0.3em; }
+.print-doc h2 { font-size: 16pt; margin: 0.6em 0 0.3em; }
+.print-doc h3 { font-size: 14pt; margin: 0.6em 0 0.3em; }
+.print-doc h4, .print-doc h5, .print-doc h6 { font-size: 12pt; margin: 0.6em 0 0.3em; }
+.print-doc p { margin: 0.35em 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.print-doc pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: "Consolas", "Noto Sans Mono", monospace;
+  font-size: 10pt;
+  margin: 0;
+}
+.print-doc code { font-family: "Consolas", "Noto Sans Mono", monospace; font-size: 0.95em; }
+.print-doc img { max-width: 100%; height: auto; display: block; margin: 6px 0; }
+.print-doc img.pdf-page { width: 100%; margin: 0; }
+.print-doc .page-break { break-after: page; page-break-after: always; height: 0; }
+.print-doc .sheet-title, .print-doc .slide-title { font-weight: 700; font-size: 13pt; margin: 12px 0 4px; }
+.print-doc table { border-collapse: collapse; width: 100%; font-size: 9pt; margin-bottom: 10px; }
+.print-doc td, .print-doc th { border: 1px solid #999; padding: 3px 5px; vertical-align: top; overflow-wrap: anywhere; }
+.print-doc .slide { break-inside: avoid; page-break-inside: avoid; margin-bottom: 12px; }
+.print-doc .markdown-body pre { background: #f3f3f3; padding: 6px 8px; border-radius: 4px; }
+.print-doc .markdown-body code { background: #f3f3f3; padding: 0 3px; }
+.print-doc .markdown-body blockquote { margin: 6px 0; padding-left: 10px; border-left: 3px solid #bbb; color: #444; }
+.print-doc .markdown-body ul, .print-doc .markdown-body ol { margin: 0.35em 0; padding-left: 1.6em; }
+`;
+
+type PrintPlatform = "windows" | "android" | "browser";
+let printPlatform: PrintPlatform = "browser";
+let printPrinters: PrintPrinter[] = [];
+let printSelected = "";
+let printCleanupTimer: number | undefined;
+
+function printEscape(s: string): string {
+  return s.replace(/[&<>"']/g, (c) =>
+    c === "&" ? "&amp;" : c === "<" ? "&lt;" : c === ">" ? "&gt;" : c === '"' ? "&quot;" : "&#39;",
+  );
+}
+
+function detectPrintPlatform(): PrintPlatform {
+  if (!isTauri()) return "browser";
+  return /Android/i.test(navigator.userAgent) ? "android" : "windows";
+}
+
+function printInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  return invoke<T>(`plugin:saf-document|${cmd}`, args);
+}
+
+async function blobUrlToDataUrl(url: string): Promise<string> {
+  try {
+    const blob = await (await fetch(url)).blob();
+    return await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return "";
+  }
+}
+
+async function printImagesHtml(
+  imgs: { url: string; unsupported: boolean }[] | undefined,
+): Promise<string> {
+  if (!imgs?.length) return "";
+  let out = "";
+  for (const im of imgs) {
+    if (im.unsupported || !im.url) continue;
+    const data = await blobUrlToDataUrl(im.url);
+    if (data) out += `<img src="${data}" alt="" />`;
+  }
+  return out;
+}
+
+async function buildPrintBody(): Promise<string | null> {
+  if (!state.name) return null;
+  const kind = state.kind;
+  if (kind === "txt") {
+    return `<pre>${printEscape(editor.value)}</pre>`;
+  }
+  if (kind === "md") {
+    const rendered = preview.innerHTML.trim();
+    return `<div class="markdown-body">${rendered || `<pre>${printEscape(editor.value)}</pre>`}</div>`;
+  }
+  if (kind === "pdf") {
+    if (!pdfBytes) return null;
+    const pages = await renderPdfToImages(pdfBytes);
+    return pages
+      .map((src, i) => `<img class="pdf-page" src="${src}" alt="第 ${i + 1} 頁" />`)
+      .join('<div class="page-break"></div>');
+  }
+  const isOdt = kind === "odf" && odfKind === "text";
+  const isOds = kind === "odf" && odfKind === "spreadsheet";
+  const isOdp = kind === "odf" && odfKind === "presentation";
+
+  if (kind === "docx" || kind === "doc" || isOdt) {
+    let out = "";
+    for (const p of docxParagraphs) {
+      out += `<p>${printEscape(p.text)}</p>`;
+      if (kind !== "doc") out += await printImagesHtml(docxImagesByPara.get(p.index));
+    }
+    return out;
+  }
+
+  if (kind === "xlsx" || isOds) {
+    let out = "";
+    for (const sheet of xlsxSheets) {
+      out += `<div class="sheet-title">${printEscape(sheet.name)}</div><table>`;
+      for (const row of sheet.rows) {
+        out += `<tr>${row.map((c) => `<td>${printEscape(c.text)}</td>`).join("")}</tr>`;
+      }
+      out += "</table>";
+    }
+    return out;
+  }
+
+  if (kind === "pptx" || isOdp) {
+    const order =
+      slideKind === "pptx" && pptxOrder.length
+        ? pptxOrder
+        : slideModel.map((s) => s.index);
+    const parts: string[] = [];
+    for (let pos = 0; pos < order.length; pos++) {
+      const slide = slideModel[order[pos]];
+      if (!slide) continue;
+      let html = `<section class="slide"><div class="slide-title">${pos + 1}. ${printEscape(slide.name)}</div>`;
+      for (const t of slide.texts) html += `<p>${printEscape(t.text)}</p>`;
+      html += await printImagesHtml(pptxImagesBySlide.get(slide.index));
+      html += "</section>";
+      parts.push(html);
+    }
+    return parts.join('<div class="page-break"></div>');
+  }
+
+  return null;
+}
+
+function renderPrintList(): void {
+  const list = $("print-list");
+  list.replaceChildren();
+  const addOption = (value: string, name: string, detail: string, selectable: boolean) => {
+    const label = document.createElement("label");
+    label.className = "print-option";
+    if (selectable) {
+      const radio = document.createElement("input");
+      radio.type = "radio";
+      radio.name = "print-printer";
+      radio.value = value;
+      radio.checked = printSelected === value;
+      radio.addEventListener("change", () => {
+        printSelected = value;
+      });
+      label.append(radio);
+    }
+    const nameEl = document.createElement("span");
+    nameEl.className = "print-name";
+    nameEl.textContent = name;
+    label.append(nameEl);
+    if (detail) {
+      const detailEl = document.createElement("span");
+      detailEl.className = "print-detail";
+      detailEl.textContent = detail;
+      label.append(detailEl);
+    }
+    list.append(label);
+  };
+
+  if (printPlatform === "android") {
+    for (const p of printPrinters) addOption(p.name, p.name, p.detail, false);
+    if (!printPrinters.length) {
+      const empty = document.createElement("div");
+      empty.className = "print-empty";
+      empty.textContent = "（未偵測到區網印表機；仍可用系統列印服務或另存 PDF）";
+      list.append(empty);
+    }
+    return;
+  }
+
+  for (const p of printPrinters) addOption(p.name, p.name, p.detail, true);
+  if (printPlatform === "windows") {
+    addOption("", "系統列印對話框…", "可選紙張、範圍與預覽", true);
+  } else {
+    addOption("", "瀏覽器列印視窗…", "", true);
+  }
+}
+
+async function refreshPrinters(): Promise<void> {
+  const status = $("print-status");
+  printPrinters = [];
+  printSelected = "";
+  if (printPlatform === "browser") {
+    status.textContent = "將開啟瀏覽器列印視窗";
+    printSelected = "";
+    renderPrintList();
+    return;
+  }
+  status.textContent = "正在偵測印表機…";
+  $("print-list").replaceChildren();
+  try {
+    printPrinters = await printInvoke<PrintPrinter[]>("print_list_printers");
+  } catch (e) {
+    printPrinters = [];
+    status.textContent = `偵測印表機失敗：${String(e)}`;
+    renderPrintList();
+    return;
+  }
+  if (printPlatform === "windows") {
+    const def = printPrinters.find((p) => p.isDefault);
+    printSelected = def ? def.name : "";
+    status.textContent = printPrinters.length
+      ? `偵測到 ${printPrinters.length} 台印表機`
+      : "未偵測到印表機";
+  } else {
+    status.textContent = printPrinters.length
+      ? `偵測到 ${printPrinters.length} 台網路印表機；按「列印」後由系統列印服務選擇印表機或另存 PDF`
+      : "按「列印」後由系統列印服務選擇印表機或另存 PDF";
+  }
+  renderPrintList();
+}
+
+async function openPrintModal(): Promise<void> {
+  if (!state.name) {
+    log("請先開啟檔案再列印", "err");
+    document.body.classList.remove("log-hidden");
+    return;
+  }
+  printPlatform = detectPrintPlatform();
+  $("print-doc").textContent = state.name;
+  $("print-modal").hidden = false;
+  await refreshPrinters();
+}
+
+function closePrintModal(): void {
+  $("print-modal").hidden = true;
+}
+
+function schedulePrintCleanup(): void {
+  const root = $("print-root");
+  const clear = () => {
+    root.innerHTML = "";
+    window.removeEventListener("afterprint", clear);
+    window.clearTimeout(printCleanupTimer);
+    printCleanupTimer = undefined;
+  };
+  window.addEventListener("afterprint", clear);
+  window.clearTimeout(printCleanupTimer);
+  printCleanupTimer = window.setTimeout(clear, 5 * 60 * 1000);
+}
+
+async function runPrint(): Promise<void> {
+  const go = $<HTMLButtonElement>("print-go");
+  if (go.disabled) return;
+  go.disabled = true;
+  const status = $("print-status");
+  try {
+    status.textContent = "正在準備列印內容…";
+    const body = await buildPrintBody();
+    if (body === null) {
+      status.textContent = "沒有可列印的內容";
+      return;
+    }
+    const title = state.name || "DocReader";
+    const fullHtml = `<!doctype html><html><head><meta charset="utf-8"><title>${printEscape(title)}</title><style>${PRINT_CSS}</style></head><body class="print-doc">${body}</body></html>`;
+    const root = $("print-root");
+    root.innerHTML = `<style>${PRINT_CSS}</style><div class="print-doc">${body}</div>`;
+    // 等圖片解碼完，避免印出空白
+    const imgs = Array.from(root.querySelectorAll("img"));
+    await Promise.all(imgs.map((img) => img.decode().catch(() => {})));
+
+    if (printPlatform === "browser") {
+      closePrintModal();
+      window.print();
+      schedulePrintCleanup();
+      return;
+    }
+
+    if (printPlatform === "android") {
+      await printInvoke("print_html", { html: fullHtml, jobName: title, printer: "" });
+      root.innerHTML = "";
+      closePrintModal();
+      log(`已開啟系統列印：${title}`, "ok");
+      return;
+    }
+
+    // Windows：選了印表機就直接送，選「系統列印對話框」才開對話框
+    if (printSelected) {
+      status.textContent = `正在送到「${printSelected}」…`;
+      await printInvoke("print_html", { html: fullHtml, jobName: title, printer: printSelected });
+      root.innerHTML = "";
+      closePrintModal();
+      log(`已送出列印：${title} → ${printSelected}`, "ok");
+    } else {
+      closePrintModal();
+      window.print();
+      schedulePrintCleanup();
+    }
+  } catch (e) {
+    status.textContent = `列印失敗：${String(e)}`;
+    log(`列印失敗：${String(e)}`, "err");
+  } finally {
+    go.disabled = false;
+  }
+}
+
+$("btn-print").addEventListener("click", () => void openPrintModal());
+$("print-cancel").addEventListener("click", closePrintModal);
+$("print-refresh").addEventListener("click", () => void refreshPrinters());
+$("print-go").addEventListener("click", () => void runPrint());
+$("print-modal").addEventListener("click", (e) => {
+  if (e.target === $("print-modal")) closePrintModal();
+});
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "p") {
+    e.preventDefault();
+    void openPrintModal();
+  }
+});
+
 /** 吃下其他 App 帶入的檔案（開啟方式／分享） */
 async function openLaunchFile(): Promise<void> {
   const launch = await gateway.takeLaunchFile();
@@ -2055,6 +2401,8 @@ document.addEventListener("visibilitychange", () => {
 async function closeFile(): Promise<void> {
   await flushAutoSave();
   clearImages();
+  pdfBytes = null;
+  odfKind = null;
   viewer?.destroy();
   viewer = null;
   docxBytes = null;

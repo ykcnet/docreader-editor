@@ -1,17 +1,19 @@
 # HANDOFF.md
 
-- 更新日期：2026-12-12
+- 更新日期：2026-12-21
 - 專案根目錄：`M:\dev\projects\DocReader-Editor`
 - 遠端：`https://github.com/ykcnet/docreader-editor`（公開，分支 `main`）
 - 版本：`0.1.9`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.9`）
-- 最新 commit：`ceed555`（工作區乾淨）
+- 最新 commit：`ceed555`（工作區乾淨；列印功能尚未 commit／發版）
 - 進度摘要：PDF 標註（錨定／匯入／改色／批次）、Markdown 四種檢視、
   ODS 重複列欄編輯、舊版 `.doc` 唯讀、新檔（TXT／MD）＋自動存檔＋關閉、
   Android「開啟方式／分享」、DOCX／ODT／PPTX 內嵌圖片顯示、
-  updater 多次發版與雙平台提示、Android 正式簽章金鑰
+  列印（印表機清單＋全格式列印）、updater 多次發版與雙平台提示、Android 正式簽章金鑰
 - 0.1.9 已發版：Windows 7.39 MB、APK 19.0 MB，均已安裝／實機驗證
 - 0.1.9 內容：ODT／PPTX 內嵌圖片（段落與投影片卡片內顯示、點擊全螢幕、
   EMF/WMF 提示），圖片唯讀不影響文字編輯與投影片排序
+- **未發版**：列印功能（⋯ 選單「列印」或 Ctrl+P；全格式列印、Windows 自動偵測
+  印表機清單、Android 用系統列印服務；已雙平台驗證）
 
 ## 目前狀態：階段 0–6 主體完成
 
@@ -93,7 +95,11 @@
 | ODT 圖片（Android） | 段落下方顯示、點擊全螢幕 | `and-201-odt-image.png`、`and-202-odt-full.png` |
 | PPTX 圖片（Android） | 投影片卡片內顯示、點擊全螢幕 | `and-203-pptx-image.png`、`and-204-pptx-full.png` |
 | ODT／PPTX 圖片（Windows） | 段落／投影片下方顯示 | `win-205-odt-image.png`、`win-206-pptx-image.png` |
-| 0.1.9 安裝 | Windows NSIS 靜默安裝後 `FileVersion=0.1.9`；APK `versionName=0.1.9` | 無 |
+| 0.1.9 安裝 | Windows NSIS 靜默安裝後 `FileVersion=0.1.9`；APK `versionName=0.1.9`，App 顯示 v0.1.9 | `and-208-019.png` |
+| 列印：Windows 印表機清單 | 自動偵測 4 台印表機、預設印表機預選 | `win-print-03.png`、`win-print-14.png` |
+| 列印：Windows 系統對話框 | WebView2 列印預覽顯示段落＋圖片 | `win-print-04.png` |
+| 列印：Windows 直接列印 | PrintAsync 送 Microsoft Print to PDF，輸出 PDF 開啟後內容正確（DOCX／PDF／PPTX／XLSX） | `win-print-06.png`、`win-print-09.png` |
+| 列印：Android 系統列印 | PrintManager 開啟系統列印，HP 印表機被系統偵測；儲存為 PDF 內容正確 | `and-print-03.png`、`and-print-04.png`、`and-print-07.png`、`and-print-08.png` |
 
 ## [限制] 已知問題
 
@@ -117,6 +123,23 @@
 - DOCX / ODT / PPTX：只改文字，不動版面；段落內局部樣式會被統一；圖片唯讀、不隨文字移動
 - ODP：仍只顯示文字，尚未支援圖片
 - PDF：搜尋不支援跨 text span 的長字串高亮
+- 列印：
+  - Windows 選清單中的印表機＝WebView2 `PrintAsync` 直接送出（不開對話框）；
+    選「系統列印對話框…」才是 `window.print()` 預覽。系統對話框無法預先指定
+    非預設印表機，所以清單選擇改成直接送印。
+  - Windows 直送需 WebView2 Runtime 有 `ICoreWebView2PrintSettings2`
+    （1.0.1518 以上），舊版會在對話框顯示「無法啟動列印」。
+  - Windows 開「讓 Windows 管理預設印表機」時，列印後系統預設會變成最後用的
+    那台（測試後已把預設還原成 HP LaserJet M109-M112）。
+  - 列印內容是重新排版的白底文件（非原版面 WYSIWYG）：DOCX／ODT／DOC 段落＋圖片、
+    PPTX／ODP 投影片文字＋圖片（一頁一張）、XLSX／ODS 表格、Markdown 用預覽 HTML、
+    PDF 以 pdf.js 逐頁算圖後嵌入；EMF/WMF 圖片不列印。
+  - Android 用系統列印服務（`PrintManager` + 離屏 WebView 的
+    `createPrintDocumentAdapter`），可另存 PDF；系統列印視窗可看到 HP 網路印表機。
+  - Android App 內 mDNS 偵測（`NsdManager` `_ipp/_ipps/_pdl-datastream/_printer`，
+    2.5 秒，已加 MulticastLock 與 `CHANGE_WIFI_MULTICAST_STATE` 權限）在
+    HP LaserJet M111w 環境仍為 0 台，可能該印表機不走 mDNS 或 ROM 限制；
+    實際印表機由系統列印服務偵測。選了偵測到的印表機仍走系統列印視窗（無法預選）。
 
 ### 建置
 - **`pnpm wasm` 已併進建置流程**（2026-11-30）：`core/package.json` 的
@@ -153,9 +176,12 @@
   token，再打 GitHub REST API（建立 release＋上傳 assets）；tag 先推、release
   後建，`latest.json` 最後上傳。
 - **`tauri android build` 會重新產生 `AndroidManifest.xml`**，把「開啟方式」
-  過濾器洗掉。建置後、gradle 前要執行：
+  過濾器與列印用的 mDNS 權限（`CHANGE_WIFI_MULTICAST_STATE`、`ACCESS_WIFI_STATE`）
+  洗掉。建置後、gradle 前要執行：
   `powershell -File tools\patch-android-manifest.ps1`
   再 `gradlew assembleUniversalRelease -x rustBuild*`。
+- 無線偵錯：手機開「無線偵錯」後埠號每次不同（例：`192.168.1.104:46131`），
+  `adb connect <手機IP>:<埠>` 即可；Windows 防火牆要允許 adb。
 
 ## [待決] 下一步
 

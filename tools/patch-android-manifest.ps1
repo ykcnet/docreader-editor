@@ -8,8 +8,16 @@ param(
 
 $marker = "DocReader: content URI open-with"
 $text = [System.IO.File]::ReadAllText($Manifest, [System.Text.Encoding]::UTF8)
+
+# mDNS printer discovery needs multicast permission (wiped by tauri android build too).
+if (-not $text.Contains("android.permission.CHANGE_WIFI_MULTICAST_STATE")) {
+  $perm = "    <uses-permission android:name=`"android.permission.CHANGE_WIFI_MULTICAST_STATE`" />`n    <uses-permission android:name=`"android.permission.ACCESS_WIFI_STATE`" />`n"
+  $text = $text.Replace("    <application", $perm + "    <application")
+}
+
 if ($text.Contains($marker)) {
-  Write-Output "already patched"
+  [System.IO.File]::WriteAllText($Manifest, $text, (New-Object System.Text.UTF8Encoding($false)))
+  Write-Output "already patched (permissions ensured)"
   exit 0
 }
 

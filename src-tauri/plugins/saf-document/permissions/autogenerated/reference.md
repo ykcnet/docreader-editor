@@ -9,6 +9,8 @@
 - `allow-create-in-downloads`
 - `allow-take-launch-document`
 - `allow-take-pending-create`
+- `allow-print-list-printers`
+- `allow-print-html`
 
 ## Permission Table
 
@@ -93,6 +95,58 @@ Enables the open_document command without any pre-configured scope.
 <td>
 
 Denies the open_document command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`saf-document:allow-print-html`
+
+</td>
+<td>
+
+Enables the print_html command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`saf-document:deny-print-html`
+
+</td>
+<td>
+
+Denies the print_html command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`saf-document:allow-print-list-printers`
+
+</td>
+<td>
+
+Enables the print_list_printers command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`saf-document:deny-print-list-printers`
+
+</td>
+<td>
+
+Denies the print_list_printers command without any pre-configured scope.
 
 </td>
 </tr>

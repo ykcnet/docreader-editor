@@ -10,4 +10,6 @@ permissions = [
     "allow-create-in-downloads",
     "allow-take-launch-document",
     "allow-take-pending-create",
+    "allow-print-list-printers",
+    "allow-print-html",
 ]

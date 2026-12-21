@@ -1389,3 +1389,85 @@ body.log-hidden #btn-log {
 .log .err {
   color: var(--danger);
 }
+
+/* ---------- 列印 ---------- */
+
+.print-card {
+  width: min(460px, calc(100vw - 32px));
+}
+
+.print-doc {
+  font-size: 13px;
+  color: var(--muted);
+  margin-bottom: 8px;
+  overflow-wrap: anywhere;
+}
+
+.print-status {
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+
+.print-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 45vh;
+  overflow: auto;
+  margin-bottom: 12px;
+}
+
+.print-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.print-option input {
+  margin: 0;
+  flex: none;
+}
+
+.print-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.print-detail {
+  flex: none;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.print-empty {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+#print-root {
+  display: none;
+}
+
+@media print {
+  html,
+  body {
+    background: #fff !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  body > *:not(#print-root) {
+    display: none !important;
+  }
+
+  #print-root {
+    display: block !important;
+  }
+}

@@ -4173,6 +4173,9 @@ dependencies = [
  "serde_json",
  "tauri",
  "tauri-plugin",
+ "webview2-com",
+ "windows",
+ "windows-core",
 ]
 
 [[package]]

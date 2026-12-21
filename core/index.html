@@ -28,6 +28,7 @@
         <div class="more">
           <button id="btn-more" type="button" aria-label="更多" title="更多">⋯</button>
           <div class="more-menu" id="more-menu" hidden>
+            <button id="btn-print" type="button">列印</button>
             <button id="btn-test" type="button">自我測試</button>
             <button id="btn-update" type="button">檢查更新</button>
             <button id="btn-log" type="button">記錄</button>
@@ -138,6 +139,25 @@
     <div class="img-modal" id="img-modal" hidden>
       <img id="img-full" alt="" />
     </div>
+
+    <!-- 列印 -->
+    <div class="annot-modal" id="print-modal" hidden>
+      <div class="annot-card print-card">
+        <h2>列印</h2>
+        <div class="print-doc" id="print-doc"></div>
+        <div class="print-status" id="print-status">正在偵測印表機…</div>
+        <div class="print-list" id="print-list"></div>
+        <div class="annot-actions">
+          <button id="print-refresh" type="button">重新偵測</button>
+          <span class="spacer"></span>
+          <button id="print-cancel" type="button">取消</button>
+          <button id="print-go" type="button" class="primary">列印</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 列印用內容（螢幕隱藏，@media print 才顯示） -->
+    <div id="print-root"></div>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

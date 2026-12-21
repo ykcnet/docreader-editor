@@ -561,3 +561,27 @@ export class PdfViewer {
 }
 
 export { MIN_SCALE, MAX_SCALE };
+
+/** 把整份 PDF 逐頁算圖成 JPEG data URL（列印用）。 */
+export async function renderPdfToImages(bytes: Uint8Array): Promise<string[]> {
+  const doc = await pdfjsLib.getDocument({ data: bytes.slice() }).promise;
+  const out: string[] = [];
+  try {
+    for (let i = 1; i <= doc.numPages; i++) {
+      const page: PDFPageProxy = await doc.getPage(i);
+      const viewport = page.getViewport({ scale: 1.6 });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.ceil(viewport.width);
+      canvas.height = Math.ceil(viewport.height);
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("無法取得 canvas context");
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvas, viewport }).promise;
+      out.push(canvas.toDataURL("image/jpeg", 0.85));
+    }
+  } finally {
+    doc.cleanup();
+  }
+  return out;
+}
