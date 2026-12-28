@@ -3,8 +3,8 @@
 - 更新日期：2026-12-28
 - 專案根目錄：`M:\dev\projects\DocReader-Editor`
 - 遠端：`https://github.com/ykcnet/docreader-editor`（公開，分支 `main`）
-- 版本：`0.1.10`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.10`）
-- 最新 commit：`ffa2905`（工作區乾淨；墨水屏模式已 commit、尚未發版）
+- 版本：`0.1.11`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.11`）
+- 最新 commit：`499a708`（工作區乾淨）
 - 進度摘要：PDF 標註（錨定／匯入／改色／批次）、Markdown 四種檢視、
   ODS 重複列欄編輯、舊版 `.doc` 唯讀、新檔（TXT／MD）＋自動存檔＋關閉、
   Android「開啟方式／分享」、DOCX／ODT／PPTX 內嵌圖片顯示、
@@ -15,8 +15,8 @@
   EMF/WMF 提示），圖片唯讀不影響文字編輯與投影片排序
 - 0.1.10 已發版：Windows 7.42 MB、APK 20.05 MB，均已安裝；內容為列印功能
   （⋯ 選單「列印」／Ctrl+P、印表機自動偵測、全格式列印、Android 系統列印服務）
-- **未發版**：墨水屏護眼模式（⋯ 選單「墨水屏模式」切換；紙色底＋灰階＋淡紙紋，
-  跨格式套用，列印不受影響；已雙平台驗證）
+- 0.1.11 已發版：Windows 7.42 MB、APK 20.05 MB，均已安裝；內容為墨水屏護眼模式
+  （⋯ 選單「墨水屏模式」切換；紙色底＋灰階＋淡紙紋，跨格式套用，列印不受影響）
 
 ## 目前狀態：階段 0–6 主體完成
 
@@ -106,6 +106,7 @@
 | 0.1.10 安裝 | Windows 靜默安裝後 `FileVersion=0.1.10`；APK `versionName=0.1.10`，App 顯示 v0.1.10 | `and-209-0110.png` |
 | 墨水屏模式（Windows） | DOCX（含圖，灰階不反轉）、PDF、XLSX 都呈紙色底深字；列印預覽仍為原彩色 | `win-eink-04.png`、`win-eink-05.png`、`win-eink-06.png`、`win-eink-07.png` |
 | 墨水屏模式（Android） | DOCX／PDF 呈紙色底深字、重啟 App 後設定保留 | `and-eink-02.png`、`and-eink-03.png`、`and-eink-04.png` |
+| 0.1.11 安裝 | Windows 靜默安裝後 `FileVersion=0.1.11`；APK `versionName=0.1.11`，App 顯示 v0.1.11 | `and-210-0111.png` |
 
 ## [限制] 已知問題
 
