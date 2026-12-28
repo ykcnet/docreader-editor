@@ -12,7 +12,8 @@
     "build": "tauri build",
     "android:init": "tauri android init",
     "android:dev": "tauri android dev",
-    "android:build": "tauri android build"
+    "android:build": "tauri android build",
+    "android:release": "powershell -ExecutionPolicy Bypass -File tools/build-android.ps1"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"

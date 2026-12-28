@@ -1709,6 +1709,94 @@ body.eink::after {
   background: rgba(255, 255, 255, 0.04);
 }
 
+.epub-search {
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 10px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.epub-toc-empty {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 8px 4px;
+}
+
+.epub-search-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.epub-search-title {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.epub-search-snippet {
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.epub-bm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 10px 0 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.epub-bm-head button {
+  padding: 4px 9px;
+  font-size: 12px;
+}
+
+.epub-bm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 24vh;
+  overflow-y: auto;
+}
+
+.epub-bm-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.epub-bm-jump {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: left;
+  padding: 6px 9px;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.epub-bm-del {
+  flex: none;
+  padding: 6px 8px;
+  font-size: 12px;
+}
+
+.epub-bm-empty {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 2px 4px 4px;
+}
+
 .epub-book-info {
   display: flex;
   align-items: center;

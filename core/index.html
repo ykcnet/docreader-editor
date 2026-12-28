@@ -152,8 +152,20 @@
     <div class="annot-modal" id="epub-toc-modal" hidden>
       <div class="annot-card epub-toc-card">
         <div class="epub-book-info" id="epub-book-info"></div>
+        <input
+          class="epub-search"
+          id="epub-search"
+          type="search"
+          placeholder="搜尋全書…"
+          autocomplete="off"
+        />
         <h2 id="epub-toc-title">目錄</h2>
         <div class="epub-toc-list" id="epub-toc-list"></div>
+        <div class="epub-bm-head">
+          <span>書籤</span>
+          <button id="epub-bm-add" type="button">加入目前位置</button>
+        </div>
+        <div class="epub-bm-list" id="epub-bm-list"></div>
         <div class="annot-actions">
           <span class="spacer"></span>
           <button id="epub-toc-close" type="button">關閉</button>
