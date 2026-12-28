@@ -1495,6 +1495,12 @@ body.eink > *:not(#print-root) .pdf-hit {
   filter: invert(1);
 }
 
+/* 濾鏡讓每個 body 子元素自成 stacking context，選單的 z-index 只能在 toolbar
+   內比；拉高 toolbar 本身，否則「⋯」選單會被後面的 main 蓋住 */
+body.eink > .toolbar {
+  z-index: 30;
+}
+
 /* 電子紙沒有陰影與動態 */
 body.eink *,
 body.eink *::before,
