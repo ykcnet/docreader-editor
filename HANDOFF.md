@@ -3,13 +3,15 @@
 - 更新日期：2026-12-28
 - 專案根目錄：`M:\dev\projects\DocReader-Editor`
 - 遠端：`https://github.com/ykcnet/docreader-editor`（公開，分支 `main`）
-- 版本：`0.1.13`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.13`）
-- 最新 commit：`b6e2ed8`（工作區乾淨）
+- 版本：`0.1.14`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.14`）
+- 最新 commit：`e9823bb`（工作區乾淨）
 - 進度摘要：PDF 標註（錨定／匯入／改色／批次）、Markdown 四種檢視、
   ODS 重複列欄編輯、舊版 `.doc` 唯讀、新檔（TXT／MD）＋自動存檔＋關閉、
-  Android「開啟方式／分享」、DOCX／ODT／PPTX 內嵌圖片顯示、
-  列印（印表機清單＋全格式列印）、墨水屏護眼模式、
+  Android「開啟方式／分享」、DOCX／ODT／PPTX 內嵌圖片顯示、EPUB 電子書閱讀、
+  列印（印表機清單＋全格式列印）、墨水屏護眼模式、亮度調整、
   updater 多次發版與雙平台提示、Android 正式簽章金鑰
+- 0.1.14 已發版：Windows 7.52 MB、APK 20.15 MB，均已安裝；新增 EPUB 電子書閱讀
+  （目錄、上下章、字級、進度記憶、圖片，支援墨水屏／亮度／列印）
 - 0.1.9 已發版：Windows 7.39 MB、APK 19.0 MB，均已安裝／實機驗證
 - 0.1.9 內容：ODT／PPTX 內嵌圖片（段落與投影片卡片內顯示、點擊全螢幕、
   EMF/WMF 提示），圖片唯讀不影響文字編輯與投影片排序
@@ -113,6 +115,9 @@
 | 0.1.11 安裝 | Windows 靜默安裝後 `FileVersion=0.1.11`；APK `versionName=0.1.11`，App 顯示 v0.1.11 | `and-210-0111.png` |
 | 0.1.12 修正「⋯」選單 | 墨水屏模式下 Windows／Android 選單都可見、項目可點（列印） | `win-bug-03.png`、`and-bug-02.png`、`and-bug-03.png`、`and-211-0112-menu.png` |
 | 亮度調整 | Windows 選單滑桿、60% 變暗且重啟保留；Android 75% 變暗且重啟保留 | `win-bright-01.png`、`win-bright-03.png`、`and-bright-01.png`、`and-bright-02.png`、`and-bright-03.png` |
+| Android `.doc` 唯讀 | 開啟 180 KB 舊版 `.doc`（317 段），標題顯示「Word 舊版（唯讀）」；點段落不進入編輯、鍵盤不彈出、存檔／另存停用 | `and-doc-01.png`、`and-doc-02.png` |
+| EPUB 閱讀（Windows） | 書目／3 章目錄、切換章節、章節圖片顯示（墨水屏灰階） | `win-epub-02.png`、`win-epub-03.png`、`win-epub-04.png` |
+| EPUB 閱讀（Android） | 以 VIEW intent 帶入，書目、章節內容與圖片正常（墨水屏模式） | `and-epub-03.png` |
 
 ## [限制] 已知問題
 
@@ -136,6 +141,9 @@
 - DOCX / ODT / PPTX：只改文字，不動版面；段落內局部樣式會被統一；圖片唯讀、不隨文字移動
 - ODP：仍只顯示文字，尚未支援圖片
 - PDF：搜尋不支援跨 text span 的長字串高亮
+- EPUB：無 DRM 的 EPUB 2／3（nav 或 NCX 目錄）；不支援 DRM、固定版面 EPUB、
+  外部樣式；只保留基本排版（圖片、標題、清單、表格、引用）。Android 系統選檔器
+  可能不顯示 `.epub`（MediaStore 有索引），可用其他 App 的「開啟方式」帶入。
 - 列印：
   - Windows 選清單中的印表機＝WebView2 `PrintAsync` 直接送出（不開對話框）；
     選「系統列印對話框…」才是 `window.print()` 預覽。系統對話框無法預先指定
@@ -221,17 +229,17 @@
 ## [待決] 下一步
 
 1. **PDF 圖片問題**：需使用者提供「照片看不到」的 PDF 樣本才能重現
-2. **Android 實機驗證 `.doc` 唯讀**（尚未手動確認）
-3. **Windows Authenticode 憑證**（可選）
-4. **Android gen 目錄的修改**
+2. **Windows Authenticode 憑證**（可選）
+3. **Android gen 目錄的修改**
    - `MainActivity.kt`（insets、VIEW／SEND 接收）會被 `tauri android init` 覆蓋
    - `AndroidManifest.xml` 每次 `tauri android build` 都會重生；
      需在 build 後跑 `tools\patch-android-manifest.ps1` 再 gradle
-5. **發版流程**：三個版本號 → `TAURI_SIGNING_PRIVATE_KEY=… pnpm tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'`
+4. **發版流程**：三個版本號 → `TAURI_SIGNING_PRIVATE_KEY=… pnpm tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'`
    → 用 `.sig` 組 `latest.json` → 建 release 並上傳 exe／latest.json／sig／APK
 
-（PDF 標註、Markdown 四種檢視、ODS 重複列/欄、`.doc` 唯讀、新檔／自動存檔／關閉、
-Android 開啟方式／分享、DOCX 圖片、雙平台更新提示皆完成；0.1.8 已發布並安裝）
+（PDF 標註、Markdown 四種檢視、ODS 重複列/欄、`.doc` 唯讀（含 Android 實機驗證）、
+新檔／自動存檔／關閉、Android 開啟方式／分享、DOCX/ODT/PPTX 圖片、EPUB 閱讀、
+列印、墨水屏、亮度、雙平台更新提示皆完成；0.1.14 已發布並安裝）
 
 ## 環境需求
 
@@ -302,6 +310,7 @@ powershell -File tools\Build-Release.ps1 -Version 0.1.0
 `sample-odt.odt`、`sample-ods.ods`、`sample-odp.odp`、
 `sample-docx-image.docx`、`sample-docx-emf.docx`、
 `sample-odt-image.odt`、`sample-pptx-image.pptx`（內嵌圖片測試用）、
+`sample.epub`（3 章＋圖片＋目錄的 EPUB 測試書）、
 `odf-src/`（ODF 的 XML 原始內容）
 
 裝置路徑：`/sdcard/Download/DocReaderTest/`
