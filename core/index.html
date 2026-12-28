@@ -29,6 +29,7 @@
           <button id="btn-more" type="button" aria-label="更多" title="更多">⋯</button>
           <div class="more-menu" id="more-menu" hidden>
             <button id="btn-print" type="button">列印</button>
+            <button id="btn-bookshelf" type="button">書櫃</button>
             <button id="btn-eink" type="button">墨水屏模式：關</button>
             <div class="brightness-row">
               <span>亮度</span>
@@ -150,11 +151,24 @@
     <!-- EPUB 目錄 -->
     <div class="annot-modal" id="epub-toc-modal" hidden>
       <div class="annot-card epub-toc-card">
+        <div class="epub-book-info" id="epub-book-info"></div>
         <h2 id="epub-toc-title">目錄</h2>
         <div class="epub-toc-list" id="epub-toc-list"></div>
         <div class="annot-actions">
           <span class="spacer"></span>
           <button id="epub-toc-close" type="button">關閉</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 書櫃（最近閱讀的 EPUB） -->
+    <div class="annot-modal" id="bookshelf-modal" hidden>
+      <div class="annot-card bookshelf-card">
+        <h2>書櫃</h2>
+        <div class="bookshelf-list" id="bookshelf-list"></div>
+        <div class="annot-actions">
+          <span class="spacer"></span>
+          <button id="bookshelf-close" type="button">關閉</button>
         </div>
       </div>
     </div>

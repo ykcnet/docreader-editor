@@ -23,6 +23,8 @@ pub struct EpubChapter {
 pub struct EpubMeta {
     pub title: String,
     pub author: String,
+    /// 封面圖 data URL；沒有封面時為空字串
+    pub cover: String,
     pub chapters: Vec<EpubChapter>,
 }
 
@@ -45,6 +47,7 @@ struct Book {
     toc: HashMap<String, String>,
     title: String,
     author: String,
+    cover: String,
 }
 
 fn attr(tag: &str, name: &str) -> Option<String> {
@@ -322,6 +325,13 @@ fn parse_book(bytes: &[u8]) -> Result<Book, String> {
     let title = element_text(&opf, "dc:title").unwrap_or_else(|| "未命名書籍".to_string());
     let author = element_text(&opf, "dc:creator").unwrap_or_default();
 
+    let mut cover_prop_path: Option<String> = None;
+    let mut cover_meta_id: Option<String> = None;
+    for tag in find_tags(&opf, "meta") {
+        if attr(tag, "name").as_deref() == Some("cover") {
+            cover_meta_id = attr(tag, "content");
+        }
+    }
     let mut manifest = HashMap::new();
     for tag in find_tags(&opf, "item") {
         let (Some(id), Some(href)) = (attr(tag, "id"), attr(tag, "href")) else {
@@ -330,6 +340,9 @@ fn parse_book(bytes: &[u8]) -> Result<Book, String> {
         let media_type = attr(tag, "media-type").unwrap_or_default();
         let properties = attr(tag, "properties").unwrap_or_default();
         let path = resolve_path(&opf_dir, &href);
+        if properties.split_whitespace().any(|p| p == "cover-image") {
+            cover_prop_path = Some(path.clone());
+        }
         manifest.insert(
             id,
             ManifestItem {
@@ -339,6 +352,27 @@ fn parse_book(bytes: &[u8]) -> Result<Book, String> {
             },
         );
     }
+    let cover_path = cover_prop_path.or_else(|| {
+        cover_meta_id.and_then(|id| manifest.get(&id).map(|m| m.path.clone()))
+    }).or_else(|| {
+        manifest
+            .values()
+            .find(|m| {
+                m.media_type.starts_with("image/")
+                    && m.path.to_ascii_lowercase().contains("cover")
+            })
+            .map(|m| m.path.clone())
+    });
+    let cover = match cover_path {
+        Some(path) => match read_bytes(&mut zip, &path) {
+            Some(data) if data.len() <= 2 * 1024 * 1024 => {
+                let b64 = base64::engine::general_purpose::STANDARD.encode(&data);
+                format!("data:{};base64,{b64}", image_mime(&path))
+            }
+            _ => String::new(),
+        },
+        None => String::new(),
+    };
 
     let spine_tag = find_tags(&opf, "spine").into_iter().next().unwrap_or("");
     let toc_id = attr(spine_tag, "toc");
@@ -387,6 +421,7 @@ fn parse_book(bytes: &[u8]) -> Result<Book, String> {
         toc,
         title,
         author,
+        cover,
     })
 }
 
@@ -594,6 +629,7 @@ pub fn epub_meta(bytes: &[u8]) -> Result<EpubMeta, String> {
     Ok(EpubMeta {
         title: book.title,
         author: book.author,
+        cover: book.cover,
         chapters,
     })
 }
@@ -670,7 +706,7 @@ mod tests {
             zw.start_file("META-INF/container.xml", deflated).unwrap();
             zw.write_all(r#"<?xml version="1.0"?><container><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#.as_bytes()).unwrap();
             zw.start_file("OEBPS/content.opf", deflated).unwrap();
-            zw.write_all(r#"<?xml version="1.0"?><package xmlns:dc="http://purl.org/dc/elements/1.1/"><metadata><dc:title>測試書本</dc:title><dc:creator>作者甲</dc:creator></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="c1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/><item id="c2" href="text/ch2.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/><itemref idref="c2"/></spine></package>"#.as_bytes()).unwrap();
+            zw.write_all(r#"<?xml version="1.0"?><package xmlns:dc="http://purl.org/dc/elements/1.1/"><metadata><dc:title>測試書本</dc:title><dc:creator>作者甲</dc:creator></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="c1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/><item id="c2" href="text/ch2.xhtml" media-type="application/xhtml+xml"/><item id="cover" href="images/cover.png" media-type="image/png" properties="cover-image"/></manifest><spine><itemref idref="c1"/><itemref idref="c2"/></spine></package>"#.as_bytes()).unwrap();
             zw.start_file("OEBPS/nav.xhtml", deflated).unwrap();
             zw.write_all(r#"<?xml version="1.0"?><html><body><nav epub:type="toc"><ol><li><a href="text/ch1.xhtml">第一章　開始</a></li><li><a href="text/ch2.xhtml#s1">第二章　結束</a></li></ol></nav></body></html>"#.as_bytes()).unwrap();
             zw.start_file("OEBPS/text/ch1.xhtml", deflated).unwrap();
@@ -679,6 +715,8 @@ mod tests {
             zw.write_all(r#"<?xml version="1.0"?><html><body><h1 id="s1">第二章</h1><p>第二章內容。</p></body></html>"#.as_bytes()).unwrap();
             zw.start_file("OEBPS/images/pic.png", deflated).unwrap();
             zw.write_all(&[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).unwrap();
+            zw.start_file("OEBPS/images/cover.png", deflated).unwrap();
+            zw.write_all(&[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0b]).unwrap();
             zw.finish().unwrap();
         }
         buf
@@ -694,6 +732,7 @@ mod tests {
         assert_eq!(meta.chapters[0].title, "第一章　開始");
         assert_eq!(meta.chapters[1].title, "第二章　結束");
         assert_eq!(meta.chapters[1].href, "OEBPS/text/ch2.xhtml");
+        assert!(meta.cover.starts_with("data:image/png;base64,"));
     }
 
     #[test]

@@ -331,10 +331,48 @@ let slideBytes: Uint8Array | null = null;
 interface EpubMeta {
   title: string;
   author: string;
+  cover: string;
   chapters: { index: number; title: string; href: string }[];
+}
+interface EpubRecent {
+  name: string;
+  path: string;
+  size: number;
+  title: string;
+  author: string;
+  cover: string;
+  chapter: number;
+  total: number;
+  updatedAt: number;
+}
+const EPUB_RECENT_KEY = "docreader-epub-recent";
+let epubRecent: EpubRecent[] = [];
+try {
+  const parsed = JSON.parse(localStorage.getItem(EPUB_RECENT_KEY) || "[]") as unknown;
+  if (Array.isArray(parsed)) {
+    epubRecent = parsed
+      .filter(
+        (x): x is Record<string, unknown> =>
+          !!x && typeof x === "object" && typeof (x as { name?: unknown }).name === "string",
+      )
+      .map((x) => ({
+        name: String(x.name),
+        path: typeof x.path === "string" ? x.path : "",
+        size: Number(x.size) || 0,
+        title: typeof x.title === "string" ? x.title : String(x.name),
+        author: typeof x.author === "string" ? x.author : "",
+        cover: typeof x.cover === "string" ? x.cover : "",
+        chapter: Math.max(0, Math.floor(Number(x.chapter) || 0)),
+        total: Math.max(0, Math.floor(Number(x.total) || 0)),
+        updatedAt: Number(x.updatedAt) || 0,
+      }));
+  }
+} catch {
+  epubRecent = [];
 }
 let epubBytes: Uint8Array | null = null;
 let epubMeta: EpubMeta | null = null;
+let epubCurrentCover = "";
 let epubChapter = 0;
 let epubFontSize = 18;
 let epubSaveTimer: number | undefined;
@@ -472,6 +510,7 @@ function setKind(kind: DocKind, render: DocKind = kind): void {
   if (render !== "epub") {
     epubBytes = null;
     epubMeta = null;
+    epubCurrentCover = "";
     epubView.replaceChildren();
   }
 }
@@ -1917,6 +1956,51 @@ function loadEpubPos(): { chapter: number; ratio: number } | null {
   }
 }
 
+function saveEpubRecent(): void {
+  try {
+    localStorage.setItem(EPUB_RECENT_KEY, JSON.stringify(epubRecent.slice(0, 12)));
+  } catch {
+    // 額度不足或不可寫時略過
+  }
+}
+
+function upsertEpubRecent(entry: EpubRecent): void {
+  epubRecent = [
+    entry,
+    ...epubRecent.filter((x) => !(x.name === entry.name && x.size === entry.size)),
+  ].slice(0, 12);
+  saveEpubRecent();
+}
+
+function updateEpubRecentProgress(chapter: number): void {
+  if (!state.name) return;
+  const record = epubRecent.find((x) => x.name === state.name && x.size === state.size);
+  if (!record || record.chapter === chapter) return;
+  record.chapter = chapter;
+  record.updatedAt = Date.now();
+  saveEpubRecent();
+}
+
+async function makeEpubThumb(cover: string): Promise<string> {
+  if (!cover) return "";
+  try {
+    const img = new Image();
+    img.src = cover;
+    await img.decode();
+    const maxW = 160;
+    const scale = Math.min(1, maxW / (img.naturalWidth || maxW));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round((img.naturalWidth || maxW) * scale));
+    canvas.height = Math.max(1, Math.round((img.naturalHeight || 240) * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return "";
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", 0.72);
+  } catch {
+    return "";
+  }
+}
+
 function saveEpubPos(chapter = epubChapter, ratio?: number): void {
   if (!epubMeta || !state.name) return;
   let r = ratio;
@@ -1935,6 +2019,7 @@ function saveEpubPos(chapter = epubChapter, ratio?: number): void {
   } catch {
     // 無法寫入時不影響閱讀
   }
+  updateEpubRecentProgress(chapter);
 }
 
 function renderEpubShell(): void {
@@ -2011,6 +2096,25 @@ function changeEpubFont(delta: number): void {
 
 function openEpubToc(): void {
   if (!epubMeta) return;
+  const info = $("epub-book-info");
+  info.replaceChildren();
+  if (epubCurrentCover) {
+    const img = document.createElement("img");
+    img.src = epubCurrentCover;
+    img.alt = "";
+    info.append(img);
+  }
+  const metaBox = document.createElement("div");
+  metaBox.className = "epub-book-meta";
+  const bookTitle = document.createElement("strong");
+  bookTitle.textContent = epubMeta.title || state.name;
+  metaBox.append(bookTitle);
+  if (epubMeta.author) {
+    const author = document.createElement("span");
+    author.textContent = epubMeta.author;
+    metaBox.append(author);
+  }
+  info.append(metaBox);
   const list = $("epub-toc-list");
   list.replaceChildren();
   $("epub-toc-title").textContent = `目錄（${epubMeta.chapters.length}）`;
@@ -2054,7 +2158,22 @@ async function openEpub(file: {
     refreshInfo();
     renderEpubShell();
     const saved = loadEpubPos();
-    await showEpubChapter(saved?.chapter ?? 0, saved?.ratio ?? 0);
+    const startChapter = saved?.chapter ?? 0;
+    epubCurrentCover = await makeEpubThumb(meta.cover || "");
+    if (file.path) {
+      upsertEpubRecent({
+        name: file.name,
+        path: file.path,
+        size: file.bytes.length,
+        title: meta.title || file.name,
+        author: meta.author || "",
+        cover: epubCurrentCover,
+        chapter: startChapter,
+        total: meta.chapters.length,
+        updatedAt: Date.now(),
+      });
+    }
+    await showEpubChapter(startChapter, saved?.ratio ?? 0);
     const author = meta.author ? `／${meta.author}` : "";
     log(
       `開啟 ${file.name} — ${fmtSize(file.bytes.length)}（EPUB《${meta.title}》${author}，${meta.chapters.length} 章）`,
@@ -2065,6 +2184,79 @@ async function openEpub(file: {
     document.body.classList.remove("log-hidden");
   }
 }
+
+// ---------- 書櫃（最近閱讀的 EPUB） ----------
+
+function renderBookshelf(): void {
+  const list = $("bookshelf-list");
+  list.replaceChildren();
+  if (!epubRecent.length) {
+    const empty = document.createElement("div");
+    empty.className = "bookshelf-empty";
+    empty.textContent = "尚無最近閱讀的書。開啟 EPUB 後會出現在這裡。";
+    list.append(empty);
+    return;
+  }
+  for (const item of epubRecent) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "bookshelf-item";
+    if (item.cover) {
+      const img = document.createElement("img");
+      img.className = "bookshelf-cover";
+      img.src = item.cover;
+      img.alt = "";
+      btn.append(img);
+    } else {
+      const ph = document.createElement("div");
+      ph.className = "bookshelf-cover";
+      ph.textContent = "無封面";
+      btn.append(ph);
+    }
+    const title = document.createElement("span");
+    title.className = "bookshelf-title";
+    title.textContent = item.title || item.name;
+    const sub = document.createElement("span");
+    sub.className = "bookshelf-sub";
+    const progress =
+      item.total > 0 ? ` · ${Math.min(item.chapter + 1, item.total)}/${item.total} 章` : "";
+    sub.textContent = `${item.author || "未知作者"}${progress}`;
+    btn.append(title, sub);
+    btn.addEventListener("click", () => void openEpubFromRecent(item));
+    list.append(btn);
+  }
+}
+
+function openBookshelf(): void {
+  renderBookshelf();
+  $("bookshelf-modal").hidden = false;
+}
+
+function closeBookshelf(): void {
+  $("bookshelf-modal").hidden = true;
+}
+
+async function openEpubFromRecent(item: EpubRecent): Promise<void> {
+  if (!item.path) return;
+  const file = await gateway.openPath(item.path);
+  if (!file) {
+    epubRecent = epubRecent.filter((x) => !(x.name === item.name && x.size === item.size));
+    saveEpubRecent();
+    renderBookshelf();
+    $("bookshelf-modal").hidden = false;
+    log(`無法開啟書櫃中的《${item.title || item.name}》（檔案已移動或權限失效）`, "err");
+    document.body.classList.remove("log-hidden");
+    return;
+  }
+  closeBookshelf();
+  await handleOpenedFile({ path: item.path, name: item.name, bytes: file.bytes });
+}
+
+$("btn-bookshelf").addEventListener("click", openBookshelf);
+$("bookshelf-close").addEventListener("click", closeBookshelf);
+$("bookshelf-modal").addEventListener("click", (e) => {
+  if (e.target === $("bookshelf-modal")) closeBookshelf();
+});
 
 async function handleOpenedFile(file: {
   path: string;
@@ -2732,7 +2924,10 @@ async function closeFile(): Promise<void> {
   xlsxView.replaceChildren();
   epubBytes = null;
   epubMeta = null;
+  epubCurrentCover = "";
   epubView.replaceChildren();
+  $("epub-toc-modal").hidden = true;
+  $("bookshelf-modal").hidden = true;
   preview.replaceChildren();
   editor.value = "";
   state.path = null;
