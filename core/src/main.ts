@@ -239,6 +239,43 @@ $("btn-eink").addEventListener("click", () => {
   log(`墨水屏模式：${einkMode ? "開" : "關"}`);
 });
 
+// ---------- 亮度（應用內調暗，列印不受影響） ----------
+
+const BRIGHT_KEY = "docreader-brightness";
+let dimLayer: HTMLDivElement | null = null;
+
+function applyBrightness(percent: number): void {
+  const p = Math.max(35, Math.min(100, Math.round(percent / 5) * 5));
+  if (!dimLayer) {
+    dimLayer = document.createElement("div");
+    dimLayer.id = "dim-layer";
+    document.body.append(dimLayer);
+  }
+  dimLayer.hidden = p >= 100;
+  dimLayer.style.opacity = String((100 - p) / 100);
+  $<HTMLInputElement>("brightness-range").value = String(p);
+  $("brightness-value").textContent = `${p}%`;
+}
+
+let brightnessPercent = 100;
+try {
+  const saved = Number(localStorage.getItem(BRIGHT_KEY));
+  if (Number.isFinite(saved) && saved >= 35 && saved <= 100) brightnessPercent = saved;
+} catch {
+  brightnessPercent = 100;
+}
+applyBrightness(brightnessPercent);
+
+$<HTMLInputElement>("brightness-range").addEventListener("input", (e) => {
+  brightnessPercent = Number((e.target as HTMLInputElement).value);
+  applyBrightness(brightnessPercent);
+  try {
+    localStorage.setItem(BRIGHT_KEY, String(brightnessPercent));
+  } catch {
+    // 無法寫入時仍套用本次調整
+  }
+});
+
 const gateway = createGateway();
 let viewer: PdfViewer | null = null;
 let autoFit = true;

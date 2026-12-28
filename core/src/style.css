@@ -193,6 +193,42 @@ button:disabled {
   display: none;
 }
 
+.brightness-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: 13px;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.brightness-row input[type="range"] {
+  flex: none;
+  width: 96px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+#brightness-value {
+  min-width: 36px;
+  text-align: right;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+#dim-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 9998;
+  background: #000;
+  pointer-events: none;
+}
+
+#dim-layer[hidden] {
+  display: none;
+}
+
 .more-menu button {
   min-height: 34px;
   text-align: left;
@@ -1482,7 +1518,7 @@ body.eink {
   background: #e9e7e0;
 }
 
-body.eink > *:not(#print-root):not(script) {
+body.eink > *:not(#print-root):not(#dim-layer):not(script) {
   filter: grayscale(1) invert(1) sepia(0.16) contrast(0.96) brightness(0.98);
 }
 
