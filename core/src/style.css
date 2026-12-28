@@ -1469,6 +1469,17 @@ body.log-hidden #btn-log {
   flex: none;
 }
 
+.print-option.android-option {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  cursor: default;
+}
+
+.print-option.android-option .print-detail {
+  white-space: normal;
+}
+
 .print-name {
   flex: 1;
   min-width: 0;

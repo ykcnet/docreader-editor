@@ -3263,7 +3263,7 @@ function renderPrintList(): void {
   list.replaceChildren();
   const addOption = (value: string, name: string, detail: string, selectable: boolean) => {
     const label = document.createElement("label");
-    label.className = "print-option";
+    label.className = `print-option${selectable ? "" : " android-option"}`;
     if (selectable) {
       const radio = document.createElement("input");
       radio.type = "radio";
@@ -3301,7 +3301,7 @@ function renderPrintList(): void {
 
   for (const p of printPrinters) addOption(p.name, p.name, p.detail, true);
   if (printPlatform === "windows") {
-    addOption("", "系統列印對話框…", "可選紙張、範圍與預覽", true);
+    addOption("", "系統列印對話框（預設印表機）…", "使用系統預設印表機，可選紙張與範圍", true);
   } else {
     addOption("", "瀏覽器列印視窗…", "", true);
   }

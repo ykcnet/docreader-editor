@@ -267,13 +267,14 @@ class SafDocumentPlugin(private val activity: Activity) : Plugin(activity) {
                 if (!finished.get()) {
                   val host = info.host?.hostAddress
                   if (host != null && host.isNotEmpty()) {
-                    val key = "${info.serviceName}|$host:${info.port}"
+                    // 同一台印表機會同時廣播 IPP／PDL 等多個服務，依名稱＋IP 去重
+                    val key = "${info.serviceName}|$host"
                     synchronized(seen) {
                       if (seen.add(key)) {
                         val p = JSObject()
                         p.put("name", info.serviceName)
                         p.put("isDefault", false)
-                        p.put("detail", "網路印表機 $host:${info.port}")
+                        p.put("detail", "網路印表機 $host")
                         synchronized(found) { found.add(p) }
                       }
                     }
