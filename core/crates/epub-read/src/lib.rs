@@ -26,6 +26,24 @@ pub struct EpubMeta {
     /// 封面圖 data URL；沒有封面時為空字串
     pub cover: String,
     pub chapters: Vec<EpubChapter>,
+    /// 巢狀目錄（level 1 起）；空時前端改用 chapters
+    pub toc: Vec<EpubTocEntry>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct EpubTocEntry {
+    pub title: String,
+    pub chapter: u32,
+    pub level: u8,
+    pub fragment: String,
+}
+
+#[derive(Debug, Clone)]
+struct RawToc {
+    title: String,
+    path: String,
+    fragment: String,
+    level: u8,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -45,6 +63,7 @@ struct Book {
     /// spine 的章節 zip 路徑（依閱讀順序）
     spine: Vec<String>,
     toc: HashMap<String, String>,
+    toc_entries: Vec<RawToc>,
     title: String,
     author: String,
     cover: String,
@@ -390,13 +409,14 @@ fn parse_book(bytes: &[u8]) -> Result<Book, String> {
 
     // 目錄：優先 EPUB3 nav，其次 EPUB2 NCX
     let mut toc: HashMap<String, String> = HashMap::new();
+    let mut toc_entries: Vec<RawToc> = Vec::new();
     let nav_item = manifest
         .values()
         .find(|m| m.properties.split_whitespace().any(|p| p == "nav"))
         .map(|m| m.path.clone());
     if let Some(nav_path) = nav_item {
         if let Ok(nav) = read_str(&mut zip, &nav_path) {
-            parse_nav(&nav, &nav_path, &mut toc);
+            parse_nav(&nav, &nav_path, &mut toc, &mut toc_entries);
         }
     }
     if toc.is_empty() {
@@ -410,7 +430,7 @@ fn parse_book(bytes: &[u8]) -> Result<Book, String> {
             });
         if let Some(ncx_path) = ncx_path {
             if let Ok(ncx) = read_str(&mut zip, &ncx_path) {
-                parse_ncx(&ncx, &ncx_path, &mut toc);
+                parse_ncx(&ncx, &ncx_path, &mut toc, &mut toc_entries);
             }
         }
     }
@@ -419,13 +439,26 @@ fn parse_book(bytes: &[u8]) -> Result<Book, String> {
     Ok(Book {
         spine,
         toc,
+        toc_entries,
         title,
         author,
         cover,
     })
 }
 
-fn parse_nav(nav: &str, nav_path: &str, toc: &mut HashMap<String, String>) {
+fn split_href(href: &str) -> (String, String) {
+    let mut parts = href.splitn(2, '#');
+    let path = parts.next().unwrap_or("").to_string();
+    let frag = parts.next().unwrap_or("").to_string();
+    (path, frag)
+}
+
+fn parse_nav(
+    nav: &str,
+    nav_path: &str,
+    toc: &mut HashMap<String, String>,
+    entries: &mut Vec<RawToc>,
+) {
     let lower = nav.to_ascii_lowercase();
     let nav_tags = find_tags(nav, "nav");
     let chosen = nav_tags
@@ -443,83 +476,126 @@ fn parse_nav(nav: &str, nav_path: &str, toc: &mut HashMap<String, String>) {
         .unwrap_or(nav.len());
     let section = &nav[body_start..body_end.min(nav.len())];
     let lowers = section.to_ascii_lowercase();
-    let bytes = lowers.as_bytes();
     let base = dir_of(nav_path);
     let mut pos = 0usize;
-    while let Some(rel) = lowers[pos..].find("<a") {
+    let mut depth: u8 = 0;
+    while pos < lowers.len() {
+        let Some(rel) = lowers[pos..].find('<') else { break };
         let start = pos + rel;
-        let after = start + 2;
-        let c = bytes.get(after).copied().unwrap_or(b'>');
-        if !(c.is_ascii_whitespace() || c == b'>') {
-            pos = after;
+        let Some(gt_rel) = lowers[start..].find('>') else { break };
+        let end = start + gt_rel + 1;
+        if lowers[start..].starts_with("</") {
+            let name = lowers[start + 2..end - 1].trim();
+            if name == "ol" || name == "ul" {
+                depth = depth.saturating_sub(1);
+            }
+            pos = end;
             continue;
         }
-        let Some(e) = section[after..].find('>') else { break };
-        let tag_end = after + e + 1;
-        let tag = &section[start..tag_end];
-        let Some(href) = attr(tag, "href") else {
-            pos = tag_end;
+        let self_closing = lowers[start..end].ends_with("/>");
+        let name_start = start + 1;
+        let name_end = lowers[name_start..end]
+            .find(|c: char| c.is_ascii_whitespace() || c == '/' || c == '>')
+            .map(|i| name_start + i)
+            .unwrap_or(end - 1);
+        let name = &lowers[name_start..name_end];
+        if (name == "ol" || name == "ul") && !self_closing {
+            depth = depth.saturating_add(1);
+            pos = end;
             continue;
-        };
-        let text_end = lowers[tag_end..]
-            .find("</a>")
-            .map(|p| tag_end + p)
-            .unwrap_or(section.len());
-        let label = strip_tags(&section[tag_end..text_end]);
-        if !label.is_empty() {
-            let path = resolve_path(base, &href);
-            toc.entry(path).or_insert(label);
         }
-        pos = (text_end + 4).min(section.len());
-        if pos >= section.len() {
-            break;
+        if name == "a" && !self_closing {
+            let tag = &section[start..end];
+            if let Some(href) = attr(tag, "href") {
+                let text_end = lowers[end..]
+                    .find("</a>")
+                    .map(|p| end + p)
+                    .unwrap_or(section.len());
+                let label = strip_tags(&section[end..text_end]);
+                if !label.is_empty() {
+                    let (path, frag) = split_href(&href);
+                    let full = resolve_path(base, &path);
+                    toc.entry(full.clone()).or_insert_with(|| label.clone());
+                    entries.push(RawToc {
+                        title: label,
+                        path: full,
+                        fragment: percent_decode(&frag),
+                        level: depth.max(1),
+                    });
+                }
+                pos = (text_end + 4).min(section.len());
+                continue;
+            }
         }
+        pos = end;
     }
 }
 
-fn parse_ncx(ncx: &str, ncx_path: &str, toc: &mut HashMap<String, String>) {
+fn parse_ncx(
+    ncx: &str,
+    ncx_path: &str,
+    toc: &mut HashMap<String, String>,
+    entries: &mut Vec<RawToc>,
+) {
     let base = dir_of(ncx_path);
     let lower = ncx.to_ascii_lowercase();
     let mut i = 0usize;
     let mut pending: Option<String> = None;
+    let mut depth: u8 = 0;
     loop {
-        let t = lower[i..].find("<text").map(|p| i + p);
-        let c = lower[i..].find("<content").map(|p| i + p);
-        let next = match (t, c) {
-            (None, None) => break,
-            (Some(a), None) => (a, "text"),
-            (None, Some(b)) => (b, "content"),
-            (Some(a), Some(b)) => {
-                if a <= b {
-                    (a, "text")
-                } else {
-                    (b, "content")
+        let cands = [("<navpoint", 9usize, 0u8), ("</navpoint", 10, 1), ("<text", 5, 2), ("<content", 8, 3)];
+        let mut best: Option<(usize, usize, u8)> = None;
+        for (pat, len, kind) in cands {
+            if let Some(p) = lower[i..].find(pat).map(|p| i + p) {
+                if best.map(|(bp, _, _)| p < bp).unwrap_or(true) {
+                    best = Some((p, len, kind));
                 }
             }
-        };
-        let (pos, kind) = next;
-        let after = pos + if kind == "text" { 5 } else { 8 };
-        let tag_end = match ncx[after..].find('>') {
-            Some(e) => after + e,
-            None => break,
-        };
-        if kind == "text" {
-            let close = lower[tag_end..]
-                .find("</text>")
-                .map(|p| tag_end + p)
-                .unwrap_or(ncx.len());
-            let label = strip_tags(&unescape(&ncx[tag_end + 1..close]));
-            pending = if label.is_empty() { None } else { Some(label) };
-            i = close + 1;
-        } else {
-            let tag = &ncx[pos..=tag_end];
-            if let Some(src) = attr(tag, "src") {
-                if let Some(label) = pending.take() {
-                    let path = resolve_path(base, &src);
-                    toc.entry(path).or_insert(label);
-                }
+        }
+        let Some((pos, plen, kind)) = best else { break };
+        let after = pos + plen;
+        let c = lower.as_bytes().get(after).copied().unwrap_or(b'>');
+        if !(c.is_ascii_whitespace() || c == b'>' || c == b'/') {
+            i = pos + 1;
+            continue;
+        }
+        let Some(gt_rel) = lower[pos..].find('>') else { break };
+        let tag_end = pos + gt_rel;
+        match kind {
+            0 => {
+                depth = depth.saturating_add(1);
+                i = tag_end + 1;
             }
-            i = tag_end + 1;
+            1 => {
+                depth = depth.saturating_sub(1);
+                i = tag_end + 1;
+            }
+            2 => {
+                let close = lower[tag_end..]
+                    .find("</text>")
+                    .map(|p| tag_end + p)
+                    .unwrap_or(ncx.len());
+                let label = strip_tags(&unescape(&ncx[tag_end + 1..close]));
+                pending = if label.is_empty() { None } else { Some(label) };
+                i = close + 1;
+            }
+            _ => {
+                let tag = &ncx[pos..=tag_end];
+                if let Some(src) = attr(tag, "src") {
+                    if let Some(label) = pending.take() {
+                        let (path, frag) = split_href(&src);
+                        let full = resolve_path(base, &path);
+                        toc.entry(full.clone()).or_insert_with(|| label.clone());
+                        entries.push(RawToc {
+                            title: label,
+                            path: full,
+                            fragment: percent_decode(&frag),
+                            level: depth.max(1),
+                        });
+                    }
+                }
+                i = tag_end + 1;
+            }
         }
     }
 }
@@ -626,11 +702,42 @@ pub fn epub_meta(bytes: &[u8]) -> Result<EpubMeta, String> {
             href: path.clone(),
         });
     }
+    let spine_index: HashMap<&str, u32> = book
+        .spine
+        .iter()
+        .enumerate()
+        .map(|(i, p)| (p.as_str(), i as u32))
+        .collect();
+    let mut toc: Vec<EpubTocEntry> = book
+        .toc_entries
+        .iter()
+        .filter_map(|e| {
+            let chapter = *spine_index.get(e.path.as_str())?;
+            Some(EpubTocEntry {
+                title: e.title.clone(),
+                chapter,
+                level: e.level.clamp(1, 6),
+                fragment: e.fragment.clone(),
+            })
+        })
+        .collect();
+    if toc.is_empty() {
+        toc = chapters
+            .iter()
+            .map(|c| EpubTocEntry {
+                title: c.title.clone(),
+                chapter: c.index,
+                level: 1,
+                fragment: String::new(),
+            })
+            .collect();
+    }
     Ok(EpubMeta {
         title: book.title,
         author: book.author,
         cover: book.cover,
         chapters,
+        toc,
     })
 }
 
@@ -708,7 +815,7 @@ mod tests {
             zw.start_file("OEBPS/content.opf", deflated).unwrap();
             zw.write_all(r#"<?xml version="1.0"?><package xmlns:dc="http://purl.org/dc/elements/1.1/"><metadata><dc:title>測試書本</dc:title><dc:creator>作者甲</dc:creator></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="c1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/><item id="c2" href="text/ch2.xhtml" media-type="application/xhtml+xml"/><item id="cover" href="images/cover.png" media-type="image/png" properties="cover-image"/></manifest><spine><itemref idref="c1"/><itemref idref="c2"/></spine></package>"#.as_bytes()).unwrap();
             zw.start_file("OEBPS/nav.xhtml", deflated).unwrap();
-            zw.write_all(r#"<?xml version="1.0"?><html><body><nav epub:type="toc"><ol><li><a href="text/ch1.xhtml">第一章　開始</a></li><li><a href="text/ch2.xhtml#s1">第二章　結束</a></li></ol></nav></body></html>"#.as_bytes()).unwrap();
+            zw.write_all(r#"<?xml version="1.0"?><html><body><nav epub:type="toc"><ol><li><a href="text/ch1.xhtml">第一章　開始</a><ol><li><a href="text/ch2.xhtml#s1">第二章　結束</a></li></ol></li></ol></nav></body></html>"#.as_bytes()).unwrap();
             zw.start_file("OEBPS/text/ch1.xhtml", deflated).unwrap();
             zw.write_all(r#"<?xml version="1.0"?><html><head><style>p{color:red}</style></head><body><h1>第一章</h1><p>這是第一章的內容。</p><script>alert(1)</script><img src="../images/pic.png" alt="圖"/></body></html>"#.as_bytes()).unwrap();
             zw.start_file("OEBPS/text/ch2.xhtml", deflated).unwrap();
@@ -733,6 +840,12 @@ mod tests {
         assert_eq!(meta.chapters[1].title, "第二章　結束");
         assert_eq!(meta.chapters[1].href, "OEBPS/text/ch2.xhtml");
         assert!(meta.cover.starts_with("data:image/png;base64,"));
+        assert_eq!(meta.toc.len(), 2);
+        assert_eq!(meta.toc[0].level, 1);
+        assert_eq!(meta.toc[0].chapter, 0);
+        assert_eq!(meta.toc[1].level, 2);
+        assert_eq!(meta.toc[1].chapter, 1);
+        assert_eq!(meta.toc[1].fragment, "s1");
     }
 
     #[test]

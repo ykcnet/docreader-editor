@@ -333,6 +333,7 @@ interface EpubMeta {
   author: string;
   cover: string;
   chapters: { index: number; title: string; href: string }[];
+  toc?: { title: string; chapter: number; level: number; fragment: string }[];
 }
 interface EpubRecent {
   name: string;
@@ -376,6 +377,13 @@ let epubCurrentCover = "";
 let epubChapter = 0;
 let epubFontSize = 18;
 let epubSaveTimer: number | undefined;
+let epubPaged = false;
+let epubLineHeight = 1.85;
+let epubSerif = false;
+let epubPage = 1;
+let epubPageCount = 1;
+let epubPendingAnchor = "";
+let epubWheelLock = false;
 let slideModel: SlideModel[] = [];
 let slideEdit: { slide: number; text: number } | null = null;
 /** PPTX 頁序（元素為原本的投影片索引） */
@@ -1903,11 +1911,18 @@ function hasOleMagic(bytes: Uint8Array): boolean {
 // ---------- EPUB 電子書 ----------
 
 const EPUB_FONT_KEY = "docreader-epub-font";
+const EPUB_MODE_KEY = "docreader-epub-mode";
+const EPUB_LINE_KEY = "docreader-epub-line";
+const EPUB_FAMILY_KEY = "docreader-epub-family";
 try {
   const savedFont = Number(localStorage.getItem(EPUB_FONT_KEY));
   if (Number.isFinite(savedFont) && savedFont >= 14 && savedFont <= 26) {
     epubFontSize = Math.round(savedFont);
   }
+  epubPaged = localStorage.getItem(EPUB_MODE_KEY) === "paged";
+  const savedLine = Number(localStorage.getItem(EPUB_LINE_KEY));
+  if ([1.6, 1.85, 2.1].includes(savedLine)) epubLineHeight = savedLine;
+  epubSerif = localStorage.getItem(EPUB_FAMILY_KEY) === "serif";
 } catch {
   epubFontSize = 18;
 }
@@ -2004,13 +2019,7 @@ async function makeEpubThumb(cover: string): Promise<string> {
 function saveEpubPos(chapter = epubChapter, ratio?: number): void {
   if (!epubMeta || !state.name) return;
   let r = ratio;
-  if (r === undefined) {
-    const scroller = document.getElementById("epub-scroll");
-    r =
-      scroller && scroller.scrollHeight > scroller.clientHeight
-        ? scroller.scrollTop / (scroller.scrollHeight - scroller.clientHeight)
-        : 0;
-  }
+  if (r === undefined) r = epubCurrentRatio();
   try {
     localStorage.setItem(
       epubPosKey(),
@@ -2022,6 +2031,159 @@ function saveEpubPos(chapter = epubChapter, ratio?: number): void {
   updateEpubRecentProgress(chapter);
 }
 
+const EPUB_PAGE_PAD_X = 18;
+const EPUB_PAGE_GAP = 36;
+
+function epubCurrentRatio(): number {
+  const scroller = document.getElementById("epub-scroll");
+  if (!scroller) return 0;
+  if (epubPaged) {
+    const max = scroller.scrollWidth - scroller.clientWidth;
+    return max > 0 ? Math.max(0, Math.min(1, scroller.scrollLeft / max)) : 0;
+  }
+  const max = scroller.scrollHeight - scroller.clientHeight;
+  return max > 0 ? Math.max(0, Math.min(1, scroller.scrollTop / max)) : 0;
+}
+
+function applyEpubTypography(): void {
+  const article = document.getElementById("epub-content");
+  if (article) {
+    article.style.fontSize = `${epubFontSize}px`;
+    article.style.lineHeight = String(epubLineHeight);
+    article.style.fontFamily = epubSerif
+      ? '"Noto Serif TC", "PMingLiU", "Songti TC", "SimSun", serif'
+      : "";
+  }
+  const lineBtn = document.getElementById("epub-line");
+  if (lineBtn) lineBtn.textContent = `行距 ${epubLineHeight.toFixed(2).replace(/0$/, "")}`;
+  const familyBtn = document.getElementById("epub-family");
+  if (familyBtn) familyBtn.textContent = epubSerif ? "明體" : "黑體";
+  const modeBtn = document.getElementById("epub-mode");
+  if (modeBtn) modeBtn.textContent = epubPaged ? "捲動" : "分頁";
+}
+
+function findEpubAnchor(fragment: string): HTMLElement | null {
+  const article = document.getElementById("epub-content");
+  if (!article || !fragment) return null;
+  try {
+    return article.querySelector(`#${CSS.escape(fragment)}`) as HTMLElement | null;
+  } catch {
+    return null;
+  }
+}
+
+function updateEpubPageIndicator(): void {
+  if (!epubPaged) return;
+  const scroller = document.getElementById("epub-scroll");
+  if (!scroller) return;
+  const step = Math.max(1, scroller.clientWidth);
+  epubPageCount = Math.max(
+    1,
+    Math.round((scroller.scrollWidth - scroller.clientWidth) / step) + 1,
+  );
+  epubPage = Math.max(
+    1,
+    Math.min(epubPageCount, Math.round(scroller.scrollLeft / step) + 1),
+  );
+  const pos = document.getElementById("epub-page-pos");
+  if (pos) pos.textContent = `${epubPage} / ${epubPageCount}`;
+  const prev = document.getElementById("epub-page-prev") as HTMLButtonElement | null;
+  const next = document.getElementById("epub-page-next") as HTMLButtonElement | null;
+  if (prev) prev.disabled = epubPage <= 1;
+  if (next) next.disabled = epubPage >= epubPageCount;
+}
+
+function layoutEpubContent(ratio = 0, anchor = ""): void {
+  const scroller = document.getElementById("epub-scroll");
+  const content = document.getElementById("epub-content");
+  if (!scroller || !content) return;
+  if (epubPaged) {
+    const w = Math.max(200, scroller.clientWidth - EPUB_PAGE_PAD_X * 2);
+    const h = Math.max(120, scroller.clientHeight - 32);
+    content.style.width = `${w}px`;
+    content.style.height = `${h}px`;
+    content.style.columnWidth = `${w}px`;
+    content.style.columnGap = `${EPUB_PAGE_GAP}px`;
+    content.style.columnFill = "auto";
+    content.style.maxWidth = "none";
+    content.style.margin = "0";
+    scroller.scrollLeft = 0;
+    const step = w + EPUB_PAGE_GAP;
+    const maxLeft = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+    epubPageCount = Math.max(1, Math.round(maxLeft / step) + 1);
+    let page = Math.round(ratio * (epubPageCount - 1));
+    if (anchor) {
+      const el = findEpubAnchor(anchor);
+      if (el) {
+        const rect = el.getBoundingClientRect();
+        const scrollerRect = scroller.getBoundingClientRect();
+        const absLeft = rect.left - scrollerRect.left + scroller.scrollLeft;
+        page = Math.floor(absLeft / step);
+      }
+    }
+    scroller.scrollLeft = Math.max(0, Math.min(epubPageCount - 1, page)) * step;
+    updateEpubPageIndicator();
+  } else {
+    content.style.width = "";
+    content.style.height = "";
+    content.style.columnWidth = "";
+    content.style.columnGap = "";
+    content.style.columnFill = "";
+    content.style.maxWidth = "";
+    content.style.margin = "";
+    scroller.scrollLeft = 0;
+    const applyScroll = () => {
+      if (anchor) {
+        const el = findEpubAnchor(anchor);
+        if (el) {
+          scroller.scrollTop = Math.max(0, el.offsetTop - 12);
+          return;
+        }
+      }
+      const max = scroller.scrollHeight - scroller.clientHeight;
+      scroller.scrollTop = max > 0 ? ratio * max : 0;
+    };
+    applyScroll();
+    requestAnimationFrame(applyScroll);
+  }
+}
+
+function turnEpubPage(delta: number): void {
+  if (!epubPaged) return;
+  const scroller = document.getElementById("epub-scroll");
+  if (!scroller) return;
+  const step = Math.max(1, scroller.clientWidth);
+  const current = Math.round(scroller.scrollLeft / step);
+  const target = Math.max(0, Math.min(epubPageCount - 1, current + delta));
+  scroller.scrollLeft = target * step;
+  updateEpubPageIndicator();
+  saveEpubPos();
+}
+
+function setEpubMode(paged: boolean): void {
+  if (epubPaged === paged) return;
+  const scroller = document.getElementById("epub-scroll");
+  if (!scroller) return;
+  const ratio = epubCurrentRatio();
+  epubPaged = paged;
+  try {
+    localStorage.setItem(EPUB_MODE_KEY, paged ? "paged" : "scroll");
+  } catch {
+    // 僅本次生效
+  }
+  scroller.classList.toggle("paged", paged);
+  const pager = document.getElementById("epub-pager");
+  if (pager) pager.hidden = !paged;
+  layoutEpubContent(ratio);
+  applyEpubTypography();
+}
+
+function reflowEpub(): void {
+  const ratio = epubCurrentRatio();
+  applyEpubTypography();
+  layoutEpubContent(ratio);
+}
+
 function renderEpubShell(): void {
   epubView.innerHTML = `
     <div class="epub-toolbar">
@@ -2030,24 +2192,78 @@ function renderEpubShell(): void {
       <span class="epub-pos" id="epub-pos"></span>
       <button id="epub-next" type="button">下一章</button>
       <span class="spacer"></span>
+      <button id="epub-mode" type="button"></button>
+      <button id="epub-line" type="button"></button>
+      <button id="epub-family" type="button"></button>
       <button id="epub-font-down" type="button" aria-label="縮小字級">A−</button>
       <button id="epub-font-up" type="button" aria-label="放大字級">A+</button>
     </div>
-    <div class="epub-scroll" id="epub-scroll">
+    <div class="epub-scroll${epubPaged ? " paged" : ""}" id="epub-scroll">
       <article class="epub-content" id="epub-content"></article>
+    </div>
+    <div class="epub-pager" id="epub-pager"${epubPaged ? "" : " hidden"}>
+      <button id="epub-page-prev" type="button">‹ 上一頁</button>
+      <span class="epub-page-pos" id="epub-page-pos">1 / 1</span>
+      <button id="epub-page-next" type="button">下一頁 ›</button>
     </div>`;
   $("epub-toc").addEventListener("click", openEpubToc);
-  $("epub-prev").addEventListener("click", () => void showEpubChapter(epubChapter - 1, 0));
-  $("epub-next").addEventListener("click", () => void showEpubChapter(epubChapter + 1, 0));
+  $("epub-prev").addEventListener("click", () => {
+    epubPendingAnchor = "";
+    void showEpubChapter(epubChapter - 1, 0);
+  });
+  $("epub-next").addEventListener("click", () => {
+    epubPendingAnchor = "";
+    void showEpubChapter(epubChapter + 1, 0);
+  });
+  $("epub-mode").addEventListener("click", () => setEpubMode(!epubPaged));
+  $("epub-line").addEventListener("click", () => {
+    const options = [1.6, 1.85, 2.1];
+    epubLineHeight = options[(options.indexOf(epubLineHeight) + 1) % 3];
+    try {
+      localStorage.setItem(EPUB_LINE_KEY, String(epubLineHeight));
+    } catch {
+      // 僅本次生效
+    }
+    reflowEpub();
+  });
+  $("epub-family").addEventListener("click", () => {
+    epubSerif = !epubSerif;
+    try {
+      localStorage.setItem(EPUB_FAMILY_KEY, epubSerif ? "serif" : "sans");
+    } catch {
+      // 僅本次生效
+    }
+    reflowEpub();
+  });
   $("epub-font-down").addEventListener("click", () => changeEpubFont(-2));
   $("epub-font-up").addEventListener("click", () => changeEpubFont(2));
+  $("epub-page-prev").addEventListener("click", () => turnEpubPage(-1));
+  $("epub-page-next").addEventListener("click", () => turnEpubPage(1));
   $("epub-scroll").addEventListener("scroll", () => {
+    if (epubPaged) updateEpubPageIndicator();
     if (epubSaveTimer) return;
     epubSaveTimer = window.setTimeout(() => {
       epubSaveTimer = undefined;
       saveEpubPos();
     }, 250);
   });
+  $("epub-scroll").addEventListener(
+    "wheel",
+    (e) => {
+      if (!epubPaged) return;
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      if (Math.abs(e.deltaY) < 8) return;
+      e.preventDefault();
+      if (epubWheelLock) return;
+      epubWheelLock = true;
+      window.setTimeout(() => {
+        epubWheelLock = false;
+      }, 220);
+      turnEpubPage(e.deltaY > 0 ? 1 : -1);
+    },
+    { passive: false },
+  );
+  applyEpubTypography();
 }
 
 async function showEpubChapter(index: number, ratio = 0): Promise<void> {
@@ -2057,26 +2273,22 @@ async function showEpubChapter(index: number, ratio = 0): Promise<void> {
   try {
     const content = epub_chapter_js(epubBytes, index) as { title: string; html: string };
     const article = document.getElementById("epub-content");
-    const scroller = document.getElementById("epub-scroll");
-    if (!article || !scroller) return;
+    if (!article) return;
     epubChapter = index;
+    const anchor = epubPendingAnchor;
+    epubPendingAnchor = "";
     article.innerHTML = sanitizeEpubHtml(content.html);
-    article.style.fontSize = `${epubFontSize}px`;
     $("epub-pos").textContent = `${index + 1} / ${total} · ${epubMeta.chapters[index].title}`;
     $<HTMLButtonElement>("epub-prev").disabled = index <= 0;
     $<HTMLButtonElement>("epub-next").disabled = index >= total - 1;
-    scroller.scrollTop = 0;
-    if (ratio > 0) {
-      requestAnimationFrame(() => {
-        const max = scroller.scrollHeight - scroller.clientHeight;
-        if (max > 0) scroller.scrollTop = ratio * max;
-      });
-    }
+    applyEpubTypography();
+    layoutEpubContent(ratio, anchor);
     if (epubSaveTimer) {
       window.clearTimeout(epubSaveTimer);
       epubSaveTimer = undefined;
     }
-    saveEpubPos(index, ratio);
+    if (anchor) saveEpubPos(index);
+    else saveEpubPos(index, ratio);
   } catch (e) {
     log(`EPUB 章節載入失敗：${String(e)}`, "err");
     document.body.classList.remove("log-hidden");
@@ -2085,14 +2297,33 @@ async function showEpubChapter(index: number, ratio = 0): Promise<void> {
 
 function changeEpubFont(delta: number): void {
   epubFontSize = Math.max(14, Math.min(26, epubFontSize + delta));
-  const article = document.getElementById("epub-content");
-  if (article) article.style.fontSize = `${epubFontSize}px`;
   try {
     localStorage.setItem(EPUB_FONT_KEY, String(epubFontSize));
   } catch {
-    // 無法寫入時僅本次生效
+    // 僅本次生效
   }
+  reflowEpub();
 }
+
+window.addEventListener("resize", () => {
+  if (state.kind !== "epub" || !epubBytes || !epubPaged) return;
+  const ratio = epubCurrentRatio();
+  requestAnimationFrame(() => layoutEpubContent(ratio));
+});
+
+document.addEventListener("keydown", (e) => {
+  if (state.kind !== "epub" || !epubPaged) return;
+  const target = e.target as HTMLElement | null;
+  if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+  if (!$("epub-toc-modal").hidden || !$("bookshelf-modal").hidden) return;
+  if (e.key === "ArrowRight" || e.key === "PageDown") {
+    e.preventDefault();
+    turnEpubPage(1);
+  } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
+    e.preventDefault();
+    turnEpubPage(-1);
+  }
+});
 
 function openEpubToc(): void {
   if (!epubMeta) return;
@@ -2117,15 +2348,25 @@ function openEpubToc(): void {
   info.append(metaBox);
   const list = $("epub-toc-list");
   list.replaceChildren();
-  $("epub-toc-title").textContent = `目錄（${epubMeta.chapters.length}）`;
-  for (const ch of epubMeta.chapters) {
+  const tocItems = epubMeta.toc?.length
+    ? epubMeta.toc
+    : epubMeta.chapters.map((c) => ({
+        title: c.title,
+        chapter: c.index,
+        level: 1,
+        fragment: "",
+      }));
+  $("epub-toc-title").textContent = `目錄（${tocItems.length}）`;
+  for (const ch of tocItems) {
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = `epub-toc-item${ch.index === epubChapter ? " active" : ""}`;
+    btn.className = `epub-toc-item${ch.chapter === epubChapter ? " active" : ""}`;
+    btn.style.paddingLeft = `${10 + (Math.max(1, ch.level) - 1) * 16}px`;
     btn.textContent = ch.title;
     btn.addEventListener("click", () => {
       $("epub-toc-modal").hidden = true;
-      void showEpubChapter(ch.index, 0);
+      epubPendingAnchor = ch.fragment || "";
+      void showEpubChapter(ch.chapter, 0);
     });
     list.append(btn);
   }
@@ -2150,6 +2391,7 @@ async function openEpub(file: {
     epubBytes = file.bytes;
     epubMeta = meta;
     epubChapter = 0;
+    epubPendingAnchor = "";
     state.path = file.path || null;
     state.name = file.name;
     state.size = file.bytes.length;

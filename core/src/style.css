@@ -1811,3 +1811,65 @@ body.eink::after {
   color: var(--muted);
   padding: 18px 4px;
 }
+
+/* EPUB 進階：分頁、翻頁列 */
+.epub-toolbar button {
+  padding: 6px 10px;
+  font-size: 13px;
+}
+
+.epub-scroll.paged {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 16px 18px;
+  scroll-snap-type: x proximity;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.epub-scroll.paged::-webkit-scrollbar {
+  display: none;
+}
+
+.epub-scroll.paged .epub-content {
+  max-width: none;
+  margin: 0;
+  height: 100%;
+  column-fill: auto;
+}
+
+.epub-scroll.paged .epub-content img,
+.epub-scroll.paged .epub-content table,
+.epub-scroll.paged .epub-content pre,
+.epub-scroll.paged .epub-content blockquote {
+  break-inside: avoid;
+}
+
+.epub-scroll.paged .epub-content h1,
+.epub-scroll.paged .epub-content h2,
+.epub-scroll.paged .epub-content h3 {
+  break-after: avoid;
+}
+
+.epub-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+  flex: 0 0 auto;
+}
+
+.epub-pager[hidden] {
+  display: none;
+}
+
+.epub-page-pos {
+  font-size: 12px;
+  color: var(--muted);
+  min-width: 64px;
+  text-align: center;
+}
