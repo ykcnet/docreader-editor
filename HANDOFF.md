@@ -3,14 +3,16 @@
 - 更新日期：2026-12-28
 - 專案根目錄：`M:\dev\projects\DocReader-Editor`
 - 遠端：`https://github.com/ykcnet/docreader-editor`（公開，分支 `main`）
-- 版本：`0.1.17`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.17`）
-- 最新 commit：`7677578`（工作區乾淨）
+- 版本：`0.1.18`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.18`）
+- 最新 commit：`de3b71e`（工作區乾淨）
 - 進度摘要：PDF 標註（錨定／匯入／改色／批次）、Markdown 四種檢視、
   ODS 重複列欄編輯、舊版 `.doc` 唯讀、新檔（TXT／MD）＋自動存檔＋關閉、
   Android「開啟方式／分享」、DOCX／ODT／PPTX 內嵌圖片顯示、
   EPUB 電子書閱讀（封面、書櫃、巢狀目錄、進度、分頁／行距／字型）、
   列印（印表機清單＋全格式列印）、墨水屏護眼模式、亮度調整、
   updater 多次發版與雙平台提示、Android 正式簽章金鑰
+- 0.1.18 已發版：Windows 7.52 MB、APK 20.16 MB，均已安裝；Android 區網印表機偵測
+  正常並依名稱＋IP 去重、清單排版改善；Windows 系統列印對話框標示「預設印表機」
 - 0.1.17 已發版：Windows 7.52 MB、APK 20.16 MB，均已安裝；EPUB 連結安全跳轉、
   全文搜尋、書籤、書櫃進度％與啟動自動開書櫃；Android `pnpm android:release`
   一鍵建置（manifest 修補＋簽章＋MainActivity 還原）
@@ -131,6 +133,7 @@
 | EPUB 進階閱讀 | 巢狀目錄縮排（Windows／Android）、分頁 1/2→2/2 翻頁（Windows）與 1/4→2/4（Android）、行距 2.1＋明體切換 | `win-epub-07.png`、`win-epub-12.png`、`win-epub-13.png`、`and-epub-07.png`、`and-epub-08.png`、`and-epub-09.png` |
 | EPUB 連結／搜尋／書籤 | Windows：章節連結跳到第二章（UIA 文字確認 2/3）、搜尋「分頁」3 筆結果、加入書籤並跳回；Android 0.1.17 開書正常、分頁 1/4 | `win-epub-16.png`、`win-epub-17.png`、`and-epub-10.png` |
 | Android 一鍵建置 | `tools\build-android.ps1`：tauri build→patch manifest→gradle→zipalign→release 簽章，輸出 `docreader-release-0.1.17.apk` | 無 |
+| Android 區網印表機偵測 | 印表機開啟後偵測到 1 台（去重）HP LaserJet M111w @192.168.1.117，清單上下兩行排版 | `and-prn-04.png` |
 
 ## [限制] 已知問題
 
@@ -193,9 +196,11 @@
   - Android 用系統列印服務（`PrintManager` + 離屏 WebView 的
     `createPrintDocumentAdapter`），可另存 PDF；系統列印視窗可看到 HP 網路印表機。
   - Android App 內 mDNS 偵測（`NsdManager` `_ipp/_ipps/_pdl-datastream/_printer`，
-    2.5 秒，已加 MulticastLock 與 `CHANGE_WIFI_MULTICAST_STATE` 權限）在
-    HP LaserJet M111w 環境仍為 0 台，可能該印表機不走 mDNS 或 ROM 限制；
-    實際印表機由系統列印服務偵測。選了偵測到的印表機仍走系統列印視窗（無法預選）。
+    2.5 秒，已加 MulticastLock 與 `CHANGE_WIFI_MULTICAST_STATE` 權限）：
+    印表機開啟時可偵測到 HP LaserJet M111w（192.168.1.117；IPP 631 與 PDL 9100
+    多協定廣播），0.1.18 起依「服務名＋IP」去重只列一台。先前 0 台是印表機離線
+    （192.168.1.117 不通、PC mDNS 也無回應），不是程式問題。
+    選了偵測到的印表機仍走系統列印視窗（Android 無法預選）。
 
 - 墨水屏模式（護眼）：
   - 做法：`body.eink` 對 body 直接子元素（不含 `#print-root`）套
@@ -270,8 +275,9 @@
 ## [待決] 下一步
 
 1. **PDF 圖片問題**：需使用者提供「照片看不到」的 PDF 樣本才能重現
-2. **列印限制**：Android App 內 mDNS 偵測 0 台（系統列印服務可找到印表機）、
-   Windows 系統對話框無法預選非預設印表機
+2. **列印行為說明**：Windows 系統對話框無法預選非預設印表機（WebView2 限制，
+   已標示「預設印表機」；要選特定印表機請直接點清單中的印表機）；Android 偵測
+   到的印表機仍由系統列印視窗選擇
 3. **Windows Authenticode 憑證**（選配；使用者已表示暫時不做）
 4. **發版流程**：三個版本號 → Android 用 `pnpm android:release`
    （`tools\build-android.ps1`，自動 patch manifest／MainActivity 還原／簽章）→
