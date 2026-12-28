@@ -211,6 +211,34 @@ const btnSaveAs = $<HTMLButtonElement>("btn-saveas");
 const btnTest = $<HTMLButtonElement>("btn-test");
 const logEl = $<HTMLElement>("log");
 
+// ---------- 墨水屏模式（護眼） ----------
+
+const EINK_KEY = "docreader-eink";
+
+function applyEinkMode(on: boolean): void {
+  document.body.classList.toggle("eink", on);
+  $("btn-eink").textContent = `墨水屏模式：${on ? "開" : "關"}`;
+}
+
+let einkMode = false;
+try {
+  einkMode = localStorage.getItem(EINK_KEY) === "1";
+} catch {
+  einkMode = false;
+}
+applyEinkMode(einkMode);
+
+$("btn-eink").addEventListener("click", () => {
+  einkMode = !einkMode;
+  applyEinkMode(einkMode);
+  try {
+    localStorage.setItem(EINK_KEY, einkMode ? "1" : "0");
+  } catch {
+    // 無法寫入時仍套用本次切換
+  }
+  log(`墨水屏模式：${einkMode ? "開" : "關"}`);
+});
+
 const gateway = createGateway();
 let viewer: PdfViewer | null = null;
 let autoFit = true;

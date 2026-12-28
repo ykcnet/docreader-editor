@@ -1,6 +1,6 @@
 # HANDOFF.md
 
-- 更新日期：2026-12-21
+- 更新日期：2026-12-28
 - 專案根目錄：`M:\dev\projects\DocReader-Editor`
 - 遠端：`https://github.com/ykcnet/docreader-editor`（公開，分支 `main`）
 - 版本：`0.1.10`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.10`）
@@ -8,12 +8,15 @@
 - 進度摘要：PDF 標註（錨定／匯入／改色／批次）、Markdown 四種檢視、
   ODS 重複列欄編輯、舊版 `.doc` 唯讀、新檔（TXT／MD）＋自動存檔＋關閉、
   Android「開啟方式／分享」、DOCX／ODT／PPTX 內嵌圖片顯示、
-  列印（印表機清單＋全格式列印）、updater 多次發版與雙平台提示、Android 正式簽章金鑰
+  列印（印表機清單＋全格式列印）、墨水屏護眼模式、
+  updater 多次發版與雙平台提示、Android 正式簽章金鑰
 - 0.1.9 已發版：Windows 7.39 MB、APK 19.0 MB，均已安裝／實機驗證
 - 0.1.9 內容：ODT／PPTX 內嵌圖片（段落與投影片卡片內顯示、點擊全螢幕、
   EMF/WMF 提示），圖片唯讀不影響文字編輯與投影片排序
 - 0.1.10 已發版：Windows 7.42 MB、APK 20.05 MB，均已安裝；內容為列印功能
   （⋯ 選單「列印」／Ctrl+P、印表機自動偵測、全格式列印、Android 系統列印服務）
+- **未發版**：墨水屏護眼模式（⋯ 選單「墨水屏模式」切換；紙色底＋灰階＋淡紙紋，
+  跨格式套用，列印不受影響；已雙平台驗證）
 
 ## 目前狀態：階段 0–6 主體完成
 
@@ -101,6 +104,8 @@
 | 列印：Windows 直接列印 | PrintAsync 送 Microsoft Print to PDF，輸出 PDF 開啟後內容正確（DOCX／PDF／PPTX／XLSX） | `win-print-06.png`、`win-print-09.png` |
 | 列印：Android 系統列印 | PrintManager 開啟系統列印，HP 印表機被系統偵測；儲存為 PDF 內容正確 | `and-print-03.png`、`and-print-04.png`、`and-print-07.png`、`and-print-08.png` |
 | 0.1.10 安裝 | Windows 靜默安裝後 `FileVersion=0.1.10`；APK `versionName=0.1.10`，App 顯示 v0.1.10 | `and-209-0110.png` |
+| 墨水屏模式（Windows） | DOCX（含圖，灰階不反轉）、PDF、XLSX 都呈紙色底深字；列印預覽仍為原彩色 | `win-eink-04.png`、`win-eink-05.png`、`win-eink-06.png`、`win-eink-07.png` |
+| 墨水屏模式（Android） | DOCX／PDF 呈紙色底深字、重啟 App 後設定保留 | `and-eink-02.png`、`and-eink-03.png`、`and-eink-04.png` |
 
 ## [限制] 已知問題
 
@@ -141,6 +146,19 @@
     2.5 秒，已加 MulticastLock 與 `CHANGE_WIFI_MULTICAST_STATE` 權限）在
     HP LaserJet M111w 環境仍為 0 台，可能該印表機不走 mDNS 或 ROM 限制；
     實際印表機由系統列印服務偵測。選了偵測到的印表機仍走系統列印視窗（無法預選）。
+
+- 墨水屏模式（護眼）：
+  - 做法：`body.eink` 對 body 直接子元素（不含 `#print-root`）套
+    `grayscale(1) invert(1) sepia(0.16) contrast(0.96) brightness(0.98)`；
+    `#e9e7e0` 紙色底；`img/canvas/.textLayer/.pdf-annot-layer/.pdf-hit`
+    再 `invert(1)` 還原灰階（PDF 文字層與標註可讀）；`body.eink::after`
+    是低對比 SVG 紙紋（opacity 0.055、multiply、pointer-events none）。
+  - 只改色彩與質感：不改字體字級版面、關陰影與動畫；單一開關、預設關閉，
+    存在 `localStorage["docreader-eink"]`，重啟保留。
+  - 不要再加「body.eink { color: ... }」：會被濾鏡反轉成淺字，導致正文看不見；
+    body 只設底色，文字顏色沿用 `var(--text)`。
+  - Android 系統狀態列／導覽列與系統選檔器不受 WebView 濾鏡影響（維持深色）。
+  - 列印內容不受影響（`@media print` 還原 `#print-root` 濾鏡並隱藏紙紋）。
 
 ### 建置
 - **`pnpm wasm` 已併進建置流程**（2026-11-30）：`core/package.json` 的

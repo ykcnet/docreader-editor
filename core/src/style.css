@@ -1471,3 +1471,60 @@ body.log-hidden #btn-log {
     display: block !important;
   }
 }
+
+/* ---------- 墨水屏模式（護眼） ---------- */
+/* 以「灰階＋反轉」模擬電子紙：既有深色 UI 直接變成淺紙底深字，
+   不再逐一覆寫配色；內容圖片與 PDF 頁面再反轉一次還原灰階。 */
+body.eink {
+  color-scheme: light;
+  /* body 本身不套濾鏡，底色要直接給紙色，透明區域才不會露出深色；
+     文字顏色維持 var(--text)，讓子元素反轉後才是深字 */
+  background: #e9e7e0;
+}
+
+body.eink > *:not(#print-root):not(script) {
+  filter: grayscale(1) invert(1) sepia(0.16) contrast(0.96) brightness(0.98);
+}
+
+body.eink > *:not(#print-root) img,
+body.eink > *:not(#print-root) canvas,
+body.eink > *:not(#print-root) video,
+body.eink > *:not(#print-root) .textLayer,
+body.eink > *:not(#print-root) .pdf-annot-layer,
+body.eink > *:not(#print-root) .pdf-hit {
+  filter: invert(1);
+}
+
+/* 電子紙沒有陰影與動態 */
+body.eink *,
+body.eink *::before,
+body.eink *::after {
+  box-shadow: none !important;
+  text-shadow: none !important;
+  transition: none !important;
+  animation: none !important;
+}
+
+/* 淡紙紋：低對比顆粒，只做質感不影響閱讀 */
+body.eink::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  opacity: 0.055;
+  mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 160px 160px;
+}
+
+@media print {
+  body.eink::after {
+    display: none !important;
+  }
+
+  body.eink #print-root,
+  body.eink #print-root * {
+    filter: none !important;
+  }
+}
