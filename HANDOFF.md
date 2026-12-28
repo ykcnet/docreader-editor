@@ -3,8 +3,8 @@
 - 更新日期：2026-12-28
 - 專案根目錄：`M:\dev\projects\DocReader-Editor`
 - 遠端：`https://github.com/ykcnet/docreader-editor`（公開，分支 `main`）
-- 版本：`0.1.11`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.11`）
-- 最新 commit：`499a708`（工作區乾淨）
+- 版本：`0.1.12`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.12`）
+- 最新 commit：`8c704e8`（工作區乾淨）
 - 進度摘要：PDF 標註（錨定／匯入／改色／批次）、Markdown 四種檢視、
   ODS 重複列欄編輯、舊版 `.doc` 唯讀、新檔（TXT／MD）＋自動存檔＋關閉、
   Android「開啟方式／分享」、DOCX／ODT／PPTX 內嵌圖片顯示、
@@ -15,6 +15,8 @@
   EMF/WMF 提示），圖片唯讀不影響文字編輯與投影片排序
 - 0.1.10 已發版：Windows 7.42 MB、APK 20.05 MB，均已安裝；內容為列印功能
   （⋯ 選單「列印」／Ctrl+P、印表機自動偵測、全格式列印、Android 系統列印服務）
+- 0.1.12 已發版：Windows 7.42 MB、APK 20.05 MB，均已安裝；修正墨水屏模式下
+  「⋯」選單被打開卻被內容區域蓋住（看起來像按了沒反應）的堆疊層級問題
 - 0.1.11 已發版：Windows 7.42 MB、APK 20.05 MB，均已安裝；內容為墨水屏護眼模式
   （⋯ 選單「墨水屏模式」切換；紙色底＋灰階＋淡紙紋，跨格式套用，列印不受影響）
 
@@ -107,6 +109,7 @@
 | 墨水屏模式（Windows） | DOCX（含圖，灰階不反轉）、PDF、XLSX 都呈紙色底深字；列印預覽仍為原彩色 | `win-eink-04.png`、`win-eink-05.png`、`win-eink-06.png`、`win-eink-07.png` |
 | 墨水屏模式（Android） | DOCX／PDF 呈紙色底深字、重啟 App 後設定保留 | `and-eink-02.png`、`and-eink-03.png`、`and-eink-04.png` |
 | 0.1.11 安裝 | Windows 靜默安裝後 `FileVersion=0.1.11`；APK `versionName=0.1.11`，App 顯示 v0.1.11 | `and-210-0111.png` |
+| 0.1.12 修正「⋯」選單 | 墨水屏模式下 Windows／Android 選單都可見、項目可點（列印） | `win-bug-03.png`、`and-bug-02.png`、`and-bug-03.png`、`and-211-0112-menu.png` |
 
 ## [限制] 已知問題
 
@@ -156,6 +159,10 @@
     是低對比 SVG 紙紋（opacity 0.055、multiply、pointer-events none）。
   - 只改色彩與質感：不改字體字級版面、關陰影與動畫；單一開關、預設關閉，
     存在 `localStorage["docreader-eink"]`，重啟保留。
+  - 濾鏡會讓每個 body 直接子元素自成 stacking context：`.more-menu` 的
+    `z-index: 30` 只在 `.toolbar` 內比較，會被後面的 `main.workspace` 蓋住
+    （選單其實有開、只是看不見）。已用 `body.eink > .toolbar { z-index: 30 }`
+    修正（0.1.12）；之後若新增 body 下的浮動選單／popover，也要給對應層級。
   - 不要再加「body.eink { color: ... }」：會被濾鏡反轉成淺字，導致正文看不見；
     body 只設底色，文字顏色沿用 `var(--text)`。
   - Android 系統狀態列／導覽列與系統選檔器不受 WebView 濾鏡影響（維持深色）。
