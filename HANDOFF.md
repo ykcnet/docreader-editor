@@ -1,6 +1,6 @@
 # HANDOFF.md
 
-- 更新日期：2026-12-28
+- 更新日期：2026-12-29
 - 專案根目錄：`M:\dev\projects\DocReader-Editor`
 - 遠端：`https://github.com/ykcnet/docreader-editor`（公開，分支 `main`）
 - 版本：`0.1.18`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.18`）
