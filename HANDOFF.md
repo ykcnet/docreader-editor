@@ -3,14 +3,16 @@
 - 更新日期：2026-12-28
 - 專案根目錄：`M:\dev\projects\DocReader-Editor`
 - 遠端：`https://github.com/ykcnet/docreader-editor`（公開，分支 `main`）
-- 版本：`0.1.15`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.15`）
-- 最新 commit：`c205ea9`（工作區乾淨）
+- 版本：`0.1.16`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.16`）
+- 最新 commit：`e99ce5e`（工作區乾淨）
 - 進度摘要：PDF 標註（錨定／匯入／改色／批次）、Markdown 四種檢視、
   ODS 重複列欄編輯、舊版 `.doc` 唯讀、新檔（TXT／MD）＋自動存檔＋關閉、
   Android「開啟方式／分享」、DOCX／ODT／PPTX 內嵌圖片顯示、
-  EPUB 電子書閱讀（封面、書櫃、目錄、進度）、
+  EPUB 電子書閱讀（封面、書櫃、巢狀目錄、進度、分頁／行距／字型）、
   列印（印表機清單＋全格式列印）、墨水屏護眼模式、亮度調整、
   updater 多次發版與雙平台提示、Android 正式簽章金鑰
+- 0.1.16 已發版：Windows 7.52 MB、APK 20.16 MB，均已安裝；EPUB 進階閱讀
+  （分頁翻頁、行距 1.6/1.85/2.1、黑體／明體、巢狀目錄與錨點）
 - 0.1.15 已發版：Windows 7.52 MB、APK 20.15 MB，均已安裝；EPUB 書櫃／封面
   （最近 12 本、封面縮圖、標題作者進度、點擊重開）、目錄顯示書封，
   修正關閉檔案時目錄／書櫃視窗殘留
@@ -123,6 +125,7 @@
 | EPUB 閱讀（Windows） | 書目／3 章目錄、切換章節、章節圖片顯示（墨水屏灰階） | `win-epub-02.png`、`win-epub-03.png`、`win-epub-04.png` |
 | EPUB 閱讀（Android） | 以 VIEW intent 帶入，書目、章節內容與圖片正常（墨水屏模式） | `and-epub-03.png` |
 | EPUB 書櫃／封面 | Windows 目錄顯示書封＋作者、書櫃顯示封面縮圖與進度；Android 書櫃顯示封面並可點擊重開；另確認 Android 選檔器可開啟 `.epub` | `win-shelf-01.png`、`win-shelf-02.png`、`and-shelf-03.png`、`and-shelf-04.png`、`and-epub-05.png` |
+| EPUB 進階閱讀 | 巢狀目錄縮排（Windows／Android）、分頁 1/2→2/2 翻頁（Windows）與 1/4→2/4（Android）、行距 2.1＋明體切換 | `win-epub-07.png`、`win-epub-12.png`、`win-epub-13.png`、`and-epub-07.png`、`and-epub-08.png`、`and-epub-09.png` |
 
 ## [限制] 已知問題
 
@@ -154,6 +157,14 @@
     `gateway.openPath(path)`；路徑失效時自動從書櫃移除。
   - Android 系統選檔器可正常看到並開啟 `.epub`（0.1.15 以捲動到第 6 個項目實測；
     先前「看不到」是清單還沒捲到底的誤判）。
+  - 進階閱讀（0.1.16）：分頁模式用 CSS 多欄（`.epub-scroll.paged`）：
+    `#epub-content` 寬＝可視寬−36、欄距 36、固定高度＝可視高−32，頁距剛好等於
+    `scroller.clientWidth`；`layoutEpubContent(ratio, anchor)` 同時處理捲動與分頁。
+    分頁可「上一頁／下一頁」按鈕、←/→/PageUp/PageDown、滾輪、觸控橫向滑動；
+    縮放視窗會重算並保留比例；原生捲軸隱藏。行距 1.6/1.85/2.1、黑體/明體、
+    模式都存在 localStorage（`docreader-epub-mode/line/family`）。
+  - 目錄巢狀：`epub-read` 的 `toc[]` 帶 `level`（nav 依 `<ol>` 深度、NCX 依
+    navPoint 深度）、`chapter`、`fragment`；前端依 level 縮排並支援錨點跳轉。
 - 列印：
   - Windows 選清單中的印表機＝WebView2 `PrintAsync` 直接送出（不開對話框）；
     選「系統列印對話框…」才是 `window.print()` 預覽。系統對話框無法預先指定
@@ -320,7 +331,7 @@ powershell -File tools\Build-Release.ps1 -Version 0.1.0
 `sample-odt.odt`、`sample-ods.ods`、`sample-odp.odp`、
 `sample-docx-image.docx`、`sample-docx-emf.docx`、
 `sample-odt-image.odt`、`sample-pptx-image.pptx`（內嵌圖片測試用）、
-`sample.epub`（3 章＋圖片＋目錄的 EPUB 測試書）、
+`sample.epub`（3 章＋圖片＋封面＋巢狀目錄與小節錨點的 EPUB 測試書）、
 `odf-src/`（ODF 的 XML 原始內容）
 
 裝置路徑：`/sdcard/Download/DocReaderTest/`
