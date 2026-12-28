@@ -3,8 +3,8 @@
 - 更新日期：2026-12-28
 - 專案根目錄：`M:\dev\projects\DocReader-Editor`
 - 遠端：`https://github.com/ykcnet/docreader-editor`（公開，分支 `main`）
-- 版本：`0.1.12`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.12`）
-- 最新 commit：`8c704e8`（工作區乾淨）
+- 版本：`0.1.13`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.13`）
+- 最新 commit：`b6e2ed8`（工作區乾淨）
 - 進度摘要：PDF 標註（錨定／匯入／改色／批次）、Markdown 四種檢視、
   ODS 重複列欄編輯、舊版 `.doc` 唯讀、新檔（TXT／MD）＋自動存檔＋關閉、
   Android「開啟方式／分享」、DOCX／ODT／PPTX 內嵌圖片顯示、
@@ -15,6 +15,8 @@
   EMF/WMF 提示），圖片唯讀不影響文字編輯與投影片排序
 - 0.1.10 已發版：Windows 7.42 MB、APK 20.05 MB，均已安裝；內容為列印功能
   （⋯ 選單「列印」／Ctrl+P、印表機自動偵測、全格式列印、Android 系統列印服務）
+- 0.1.13 已發版：Windows 7.42 MB、APK 20.05 MB，均已安裝；新增「⋯」選單亮度滑桿
+  （35%–100%，全 App 遮罩調暗、記住設定、不影響列印）
 - 0.1.12 已發版：Windows 7.42 MB、APK 20.05 MB，均已安裝；修正墨水屏模式下
   「⋯」選單被打開卻被內容區域蓋住（看起來像按了沒反應）的堆疊層級問題
 - 0.1.11 已發版：Windows 7.42 MB、APK 20.05 MB，均已安裝；內容為墨水屏護眼模式
@@ -110,6 +112,7 @@
 | 墨水屏模式（Android） | DOCX／PDF 呈紙色底深字、重啟 App 後設定保留 | `and-eink-02.png`、`and-eink-03.png`、`and-eink-04.png` |
 | 0.1.11 安裝 | Windows 靜默安裝後 `FileVersion=0.1.11`；APK `versionName=0.1.11`，App 顯示 v0.1.11 | `and-210-0111.png` |
 | 0.1.12 修正「⋯」選單 | 墨水屏模式下 Windows／Android 選單都可見、項目可點（列印） | `win-bug-03.png`、`and-bug-02.png`、`and-bug-03.png`、`and-211-0112-menu.png` |
+| 亮度調整 | Windows 選單滑桿、60% 變暗且重啟保留；Android 75% 變暗且重啟保留 | `win-bright-01.png`、`win-bright-03.png`、`and-bright-01.png`、`and-bright-02.png`、`and-bright-03.png` |
 
 ## [限制] 已知問題
 
@@ -166,6 +169,11 @@
   - 不要再加「body.eink { color: ... }」：會被濾鏡反轉成淺字，導致正文看不見；
     body 只設底色，文字顏色沿用 `var(--text)`。
   - Android 系統狀態列／導覽列與系統選檔器不受 WebView 濾鏡影響（維持深色）。
+  - 亮度調整：`#dim-layer` 固定黑色遮罩（`z-index: 9998`、`pointer-events: none`），
+    透明度 = 1 − 亮度%，存在 `localStorage["docreader-brightness"]`（35–100，步進 5）；
+    `.eink` 的濾鏡 selector 必須排除 `#dim-layer`，否則黑遮罩會被反轉成白色。
+    遮罩在 `@media print` 由 `body > *:not(#print-root)` 規則隱藏；Android 系統列與
+    Windows 標題列不在 WebView 內，不會被調暗。
   - 列印內容不受影響（`@media print` 還原 `#print-root` 濾鏡並隱藏紙紋）。
 
 ### 建置
