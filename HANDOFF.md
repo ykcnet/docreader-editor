@@ -3,14 +3,17 @@
 - 更新日期：2026-12-28
 - 專案根目錄：`M:\dev\projects\DocReader-Editor`
 - 遠端：`https://github.com/ykcnet/docreader-editor`（公開，分支 `main`）
-- 版本：`0.1.16`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.16`）
-- 最新 commit：`e99ce5e`（工作區乾淨）
+- 版本：`0.1.17`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.17`）
+- 最新 commit：`7677578`（工作區乾淨）
 - 進度摘要：PDF 標註（錨定／匯入／改色／批次）、Markdown 四種檢視、
   ODS 重複列欄編輯、舊版 `.doc` 唯讀、新檔（TXT／MD）＋自動存檔＋關閉、
   Android「開啟方式／分享」、DOCX／ODT／PPTX 內嵌圖片顯示、
   EPUB 電子書閱讀（封面、書櫃、巢狀目錄、進度、分頁／行距／字型）、
   列印（印表機清單＋全格式列印）、墨水屏護眼模式、亮度調整、
   updater 多次發版與雙平台提示、Android 正式簽章金鑰
+- 0.1.17 已發版：Windows 7.52 MB、APK 20.16 MB，均已安裝；EPUB 連結安全跳轉、
+  全文搜尋、書籤、書櫃進度％與啟動自動開書櫃；Android `pnpm android:release`
+  一鍵建置（manifest 修補＋簽章＋MainActivity 還原）
 - 0.1.16 已發版：Windows 7.52 MB、APK 20.16 MB，均已安裝；EPUB 進階閱讀
   （分頁翻頁、行距 1.6/1.85/2.1、黑體／明體、巢狀目錄與錨點）
 - 0.1.15 已發版：Windows 7.52 MB、APK 20.15 MB，均已安裝；EPUB 書櫃／封面
@@ -126,6 +129,8 @@
 | EPUB 閱讀（Android） | 以 VIEW intent 帶入，書目、章節內容與圖片正常（墨水屏模式） | `and-epub-03.png` |
 | EPUB 書櫃／封面 | Windows 目錄顯示書封＋作者、書櫃顯示封面縮圖與進度；Android 書櫃顯示封面並可點擊重開；另確認 Android 選檔器可開啟 `.epub` | `win-shelf-01.png`、`win-shelf-02.png`、`and-shelf-03.png`、`and-shelf-04.png`、`and-epub-05.png` |
 | EPUB 進階閱讀 | 巢狀目錄縮排（Windows／Android）、分頁 1/2→2/2 翻頁（Windows）與 1/4→2/4（Android）、行距 2.1＋明體切換 | `win-epub-07.png`、`win-epub-12.png`、`win-epub-13.png`、`and-epub-07.png`、`and-epub-08.png`、`and-epub-09.png` |
+| EPUB 連結／搜尋／書籤 | Windows：章節連結跳到第二章（UIA 文字確認 2/3）、搜尋「分頁」3 筆結果、加入書籤並跳回；Android 0.1.17 開書正常、分頁 1/4 | `win-epub-16.png`、`win-epub-17.png`、`and-epub-10.png` |
+| Android 一鍵建置 | `tools\build-android.ps1`：tauri build→patch manifest→gradle→zipalign→release 簽章，輸出 `docreader-release-0.1.17.apk` | 無 |
 
 ## [限制] 已知問題
 
@@ -165,6 +170,15 @@
     模式都存在 localStorage（`docreader-epub-mode/line/family`）。
   - 目錄巢狀：`epub-read` 的 `toc[]` 帶 `level`（nav 依 `<ol>` 深度、NCX 依
     navPoint 深度）、`chapter`、`fragment`；前端依 level 縮排並支援錨點跳轉。
+  - 0.1.17：章節內 `a[href]` 由 `#epub-content` 委派攔截：跨章節相對路徑
+    （以目前章節 href 目錄解析）跳章；`#frag` 或同檔連結捲到錨點；
+    http/https 交 `plugin-opener` `openUrl`，不讓 WebView 導走。
+    全文搜尋（`renderEpubSearch`）逐章 `sanitizeEpubHtml` 後以 DOMParser 取文字，
+    每章最多 3 筆、共 30 筆；點結果設 `epubPendingText`，載入後
+    `scrollToEpubText` 以 Range 定位並捲頁。書籤存在
+    `localStorage["docreader-epub-bookmarks"]`（key 為 `檔名:大小`，上限 20），
+    在目錄視窗加入／跳回／刪除；書櫃記錄 `ratio` 顯示總進度％，
+    啟動無檔且有最近紀錄時自動開書櫃。
 - 列印：
   - Windows 選清單中的印表機＝WebView2 `PrintAsync` 直接送出（不開對話框）；
     選「系統列印對話框…」才是 `window.print()` 預覽。系統對話框無法預先指定
@@ -206,6 +220,12 @@
   - 列印內容不受影響（`@media print` 還原 `#print-root` 濾鏡並隱藏紙紋）。
 
 ### 建置
+- **Android 發版建置**：`pnpm android:release`
+  （`tools\build-android.ps1`）＝ `pnpm tauri android build --apk --target aarch64`
+  → `patch-android-manifest.ps1` → gradle `assembleUniversalRelease -x rustBuild*`
+  → zipalign → release apksigner，輸出 `docreader-release-<版本>.apk`。
+  若 `MainActivity.kt` 被 `tauri android init` 覆寫（缺少
+  `setOnApplyWindowInsetsListener`）會自動從 git HEAD 還原；`-NoSign` 可只出未簽章檔。
 - **`pnpm wasm` 已併進建置流程**（2026-11-30）：`core/package.json` 的
   `build` 改成 `node scripts/build-wasm.mjs && vite build`，
   Tauri 的 `beforeBuildCommand` 不用改，任何走 `pnpm build` 的路徑都會先編 WASM。
@@ -250,17 +270,18 @@
 ## [待決] 下一步
 
 1. **PDF 圖片問題**：需使用者提供「照片看不到」的 PDF 樣本才能重現
-2. **Windows Authenticode 憑證**（可選）
-3. **Android gen 目錄的修改**
-   - `MainActivity.kt`（insets、VIEW／SEND 接收）會被 `tauri android init` 覆蓋
-   - `AndroidManifest.xml` 每次 `tauri android build` 都會重生；
-     需在 build 後跑 `tools\patch-android-manifest.ps1` 再 gradle
-4. **發版流程**：三個版本號 → `TAURI_SIGNING_PRIVATE_KEY=… pnpm tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'`
+2. **列印限制**：Android App 內 mDNS 偵測 0 台（系統列印服務可找到印表機）、
+   Windows 系統對話框無法預選非預設印表機
+3. **Windows Authenticode 憑證**（選配；使用者已表示暫時不做）
+4. **發版流程**：三個版本號 → Android 用 `pnpm android:release`
+   （`tools\build-android.ps1`，自動 patch manifest／MainActivity 還原／簽章）→
+   Windows `TAURI_SIGNING_PRIVATE_KEY=… pnpm tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'`
    → 用 `.sig` 組 `latest.json` → 建 release 並上傳 exe／latest.json／sig／APK
 
 （PDF 標註、Markdown 四種檢視、ODS 重複列/欄、`.doc` 唯讀（含 Android 實機驗證）、
-新檔／自動存檔／關閉、Android 開啟方式／分享、DOCX/ODT/PPTX 圖片、EPUB 閱讀、
-列印、墨水屏、亮度、雙平台更新提示皆完成；0.1.14 已發布並安裝）
+新檔／自動存檔／關閉、Android 開啟方式／分享、DOCX/ODT/PPTX 圖片、EPUB 閱讀
+（書櫃、分頁、行距字型、巢狀目錄、連結、搜尋、書籤）、列印、墨水屏、亮度、
+雙平台更新提示皆完成；0.1.17 已發布並安裝）
 
 ## 環境需求
 
