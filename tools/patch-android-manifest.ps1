@@ -15,6 +15,16 @@ if (-not $text.Contains("android.permission.CHANGE_WIFI_MULTICAST_STATE")) {
   $text = $text.Replace("    <application", $perm + "    <application")
 }
 
+# EPUB association (also added to tauri.conf fileAssociations; keep patched block in sync).
+if (-not $text.Contains('mimeType="application/epub+zip"')) {
+  $pdfLine = '                <data android:scheme="content" android:mimeType="application/pdf" />'
+  $text = $text.Replace($pdfLine, $pdfLine + "`n" + '                <data android:scheme="content" android:mimeType="application/epub+zip" />')
+}
+if (-not $text.Contains('pathPattern=".*\\.epub"')) {
+  $pdfPat = '                <data android:scheme="file" android:mimeType="*/*" android:pathPattern=".*\\.pdf" />'
+  $text = $text.Replace($pdfPat, $pdfPat + "`n" + '                <data android:scheme="file" android:mimeType="*/*" android:pathPattern=".*\\.epub" />')
+}
+
 if ($text.Contains($marker)) {
   [System.IO.File]::WriteAllText($Manifest, $text, (New-Object System.Text.UTF8Encoding($false)))
   Write-Output "already patched (permissions ensured)"
@@ -30,6 +40,7 @@ $block = @'
                 <data android:scheme="content" android:mimeType="text/plain" />
                 <data android:scheme="content" android:mimeType="text/markdown" />
                 <data android:scheme="content" android:mimeType="application/pdf" />
+                <data android:scheme="content" android:mimeType="application/epub+zip" />
                 <data android:scheme="content" android:mimeType="application/msword" />
                 <data android:scheme="content" android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
                 <data android:scheme="content" android:mimeType="application/vnd.oasis.opendocument.text" />
@@ -42,6 +53,7 @@ $block = @'
                 <data android:scheme="file" android:mimeType="*/*" android:pathPattern=".*\\.txt" />
                 <data android:scheme="file" android:mimeType="*/*" android:pathPattern=".*\\.md" />
                 <data android:scheme="file" android:mimeType="*/*" android:pathPattern=".*\\.pdf" />
+                <data android:scheme="file" android:mimeType="*/*" android:pathPattern=".*\\.epub" />
                 <data android:scheme="file" android:mimeType="*/*" android:pathPattern=".*\\.docx" />
                 <data android:scheme="file" android:mimeType="*/*" android:pathPattern=".*\\.xlsx" />
                 <data android:scheme="file" android:mimeType="*/*" android:pathPattern=".*\\.pptx" />

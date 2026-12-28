@@ -32,6 +32,7 @@
                 <data android:scheme="content" android:mimeType="text/plain" />
                 <data android:scheme="content" android:mimeType="text/markdown" />
                 <data android:scheme="content" android:mimeType="application/pdf" />
+                <data android:scheme="content" android:mimeType="application/epub+zip" />
                 <data android:scheme="content" android:mimeType="application/msword" />
                 <data android:scheme="content" android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
                 <data android:scheme="content" android:mimeType="application/vnd.oasis.opendocument.text" />
@@ -61,6 +62,7 @@
                 <data android:scheme="content" android:mimeType="text/plain" />
                 <data android:scheme="content" android:mimeType="text/markdown" />
                 <data android:scheme="content" android:mimeType="application/pdf" />
+                <data android:scheme="content" android:mimeType="application/epub+zip" />
                 <data android:scheme="content" android:mimeType="application/msword" />
                 <data android:scheme="content" android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
                 <data android:scheme="content" android:mimeType="application/vnd.oasis.opendocument.text" />
@@ -98,7 +100,7 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:mimeType="text/plain" />
+                <data android:mimeType="application/pdf" />
                 <data android:pathPattern=".*\\.txt" />
                 <data android:pathPattern=".*\\.md" />
                 <data android:pathPattern=".*\\.pdf" />
@@ -109,7 +111,7 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:mimeType="application/pdf" />
+                <data android:mimeType="text/plain" />
                 <data android:pathPattern=".*\\.txt" />
                 <data android:pathPattern=".*\\.md" />
                 <data android:pathPattern=".*\\.pdf" />
@@ -138,6 +140,12 @@
                 <data android:pathPattern=".*\\.pptx" />
                 <data android:pathPattern=".*\\.odp" />
                 <data android:pathPattern=".*\\.otp" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:pathPattern=".*\\.epub" />
             </intent-filter>
             
             <!-- tauri-file-associations. AUTO-GENERATED. DO NOT REMOVE. -->

@@ -1,0 +1,23 @@
+[package]
+name = "epub-read"
+version = "0.1.0"
+edition = "2021"
+description = "EPUB 電子書唯讀解析：書目、目錄、章節 HTML 與內嵌圖片"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+zip = { version = "2", default-features = false, features = ["deflate"] }
+base64 = "0.22"
+wasm-bindgen = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde-wasm-bindgen = "0.6"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false

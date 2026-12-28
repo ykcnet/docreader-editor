@@ -39,6 +39,11 @@ import initPptx, {
   pptx_reorder_js,
   version as pptxVersion,
 } from "../pkg/pptx-text/pptx-text";
+import initEpub, {
+  epub_meta_js,
+  epub_chapter_js,
+  version as epubVersion,
+} from "../pkg/epub-read/epub-read";
 import initXlsx, {
   xlsx_sheets,
   xlsx_set_cell,
@@ -61,7 +66,7 @@ import {
 import { renderPdfToImages, type PdfMode, type PdfViewer } from "./viewers/pdf";
 import { invoke } from "@tauri-apps/api/core";
 
-type DocKind = "txt" | "md" | "pdf" | "docx" | "doc" | "odf" | "xlsx" | "pptx";
+type DocKind = "txt" | "md" | "pdf" | "docx" | "doc" | "odf" | "xlsx" | "pptx" | "epub";
 type ViewMode = "edit" | "preview" | "split" | "side";
 
 interface DocxParagraph {
@@ -201,6 +206,7 @@ const pdfView = $<HTMLElement>("pdf-view");
 const docxView = $<HTMLElement>("docx-view");
 const odfView = $<HTMLElement>("odf-view");
 const xlsxView = $<HTMLElement>("xlsx-view");
+const epubView = $<HTMLElement>("epub-view");
 const pdfControls = $<HTMLElement>("pdf-controls");
 const pdfPageInput = $<HTMLInputElement>("pdf-page-input");
 const pdfPageTotal = $<HTMLElement>("pdf-page-total");
@@ -320,6 +326,18 @@ interface SlideModel {
 }
 let slideKind: "odp" | "pptx" | null = null;
 let slideBytes: Uint8Array | null = null;
+
+/** EPUB 電子書 */
+interface EpubMeta {
+  title: string;
+  author: string;
+  chapters: { index: number; title: string; href: string }[];
+}
+let epubBytes: Uint8Array | null = null;
+let epubMeta: EpubMeta | null = null;
+let epubChapter = 0;
+let epubFontSize = 18;
+let epubSaveTimer: number | undefined;
 let slideModel: SlideModel[] = [];
 let slideEdit: { slide: number; text: number } | null = null;
 /** PPTX 頁序（元素為原本的投影片索引） */
@@ -353,6 +371,7 @@ function fmtSize(n: number): string {
 }
 
 function detectKind(name: string): DocKind {
+  if (/\.epub$/i.test(name)) return "epub";
   if (/\.pdf$/i.test(name)) return "pdf";
   if (/\.docx$/i.test(name)) return "docx";
   if (/\.doc$/i.test(name)) return "doc";
@@ -377,9 +396,11 @@ function refreshInfo(): void {
               ? "Excel"
               : state.kind === "pptx"
                 ? "PowerPoint"
-                : state.kind === "md"
-                  ? "Markdown"
-                  : "純文字";
+                : state.kind === "epub"
+                  ? "EPUB 電子書"
+                  : state.kind === "md"
+                    ? "Markdown"
+                    : "純文字";
   const plain = state.kind === "txt" || state.kind === "md";
   $("info-name").textContent = state.name || "尚未開啟檔案";
   $("info-kind").textContent = state.name ? label : "";
@@ -391,7 +412,9 @@ function refreshInfo(): void {
   const extra =
     (state.kind === "docx" || state.kind === "doc") && docxParagraphs.length
       ? ` · ${docxParagraphs.length} 段`
-      : "";
+      : state.kind === "epub" && epubMeta
+        ? ` · ${epubMeta.chapters.length} 章`
+        : "";
   $("info-size").textContent = state.name
     ? `${fmtSize(state.size)}${extra}${state.dirty ? " → 已修改" : ""}`
     : "";
@@ -403,6 +426,7 @@ function refreshInfo(): void {
     !state.name ||
     state.kind === "pdf" ||
     state.kind === "doc" ||
+    state.kind === "epub" ||
     (state.kind === "odf" &&
       paragraphDocKind !== "odt" &&
       slideKind !== "odp" &&
@@ -444,6 +468,11 @@ function setKind(kind: DocKind, render: DocKind = kind): void {
     xlsxBytes = null;
     xlsxSheets = [];
     xlsxView.replaceChildren();
+  }
+  if (render !== "epub") {
+    epubBytes = null;
+    epubMeta = null;
+    epubView.replaceChildren();
   }
 }
 
@@ -1832,6 +1861,211 @@ function hasOleMagic(bytes: Uint8Array): boolean {
 }
 
 /** 依副檔名分派給對應的檢視器 */
+// ---------- EPUB 電子書 ----------
+
+const EPUB_FONT_KEY = "docreader-epub-font";
+try {
+  const savedFont = Number(localStorage.getItem(EPUB_FONT_KEY));
+  if (Number.isFinite(savedFont) && savedFont >= 14 && savedFont <= 26) {
+    epubFontSize = Math.round(savedFont);
+  }
+} catch {
+  epubFontSize = 18;
+}
+
+/** 以 DOMParser 清理章節 HTML：去 script／樣式與事件屬性，擋 javascript: 連結。 */
+function sanitizeEpubHtml(raw: string): string {
+  const doc = new DOMParser().parseFromString(`<div id="__epub_root">${raw}</div>`, "text/html");
+  const root = doc.getElementById("__epub_root");
+  if (!root) return "";
+  root
+    .querySelectorAll("script,style,link,meta,iframe,object,embed,form,input,button,textarea,select")
+    .forEach((el) => el.remove());
+  for (const el of Array.from(root.querySelectorAll("*"))) {
+    for (const a of Array.from(el.attributes)) {
+      const name = a.name.toLowerCase();
+      if (name.startsWith("on") || name === "srcdoc") {
+        el.removeAttribute(a.name);
+      } else if (
+        (name === "href" || name === "src" || name === "xlink:href") &&
+        /^\s*javascript:/i.test(a.value)
+      ) {
+        el.removeAttribute(a.name);
+      }
+    }
+  }
+  return root.innerHTML;
+}
+
+function epubPosKey(): string {
+  return `docreader-epub-pos:${state.name}:${state.size}`;
+}
+
+function loadEpubPos(): { chapter: number; ratio: number } | null {
+  if (!epubMeta) return null;
+  try {
+    const raw = localStorage.getItem(epubPosKey());
+    if (!raw) return null;
+    const value = JSON.parse(raw) as { chapter?: number; ratio?: number };
+    if (typeof value.chapter !== "number") return null;
+    const chapter = Math.floor(value.chapter);
+    if (chapter < 0 || chapter >= epubMeta.chapters.length) return null;
+    const ratio = Math.max(0, Math.min(1, Number(value.ratio) || 0));
+    return { chapter, ratio };
+  } catch {
+    return null;
+  }
+}
+
+function saveEpubPos(chapter = epubChapter, ratio?: number): void {
+  if (!epubMeta || !state.name) return;
+  let r = ratio;
+  if (r === undefined) {
+    const scroller = document.getElementById("epub-scroll");
+    r =
+      scroller && scroller.scrollHeight > scroller.clientHeight
+        ? scroller.scrollTop / (scroller.scrollHeight - scroller.clientHeight)
+        : 0;
+  }
+  try {
+    localStorage.setItem(
+      epubPosKey(),
+      JSON.stringify({ chapter, ratio: Math.max(0, Math.min(1, r)) }),
+    );
+  } catch {
+    // 無法寫入時不影響閱讀
+  }
+}
+
+function renderEpubShell(): void {
+  epubView.innerHTML = `
+    <div class="epub-toolbar">
+      <button id="epub-toc" type="button">目錄</button>
+      <button id="epub-prev" type="button">上一章</button>
+      <span class="epub-pos" id="epub-pos"></span>
+      <button id="epub-next" type="button">下一章</button>
+      <span class="spacer"></span>
+      <button id="epub-font-down" type="button" aria-label="縮小字級">A−</button>
+      <button id="epub-font-up" type="button" aria-label="放大字級">A+</button>
+    </div>
+    <div class="epub-scroll" id="epub-scroll">
+      <article class="epub-content" id="epub-content"></article>
+    </div>`;
+  $("epub-toc").addEventListener("click", openEpubToc);
+  $("epub-prev").addEventListener("click", () => void showEpubChapter(epubChapter - 1, 0));
+  $("epub-next").addEventListener("click", () => void showEpubChapter(epubChapter + 1, 0));
+  $("epub-font-down").addEventListener("click", () => changeEpubFont(-2));
+  $("epub-font-up").addEventListener("click", () => changeEpubFont(2));
+  $("epub-scroll").addEventListener("scroll", () => {
+    if (epubSaveTimer) return;
+    epubSaveTimer = window.setTimeout(() => {
+      epubSaveTimer = undefined;
+      saveEpubPos();
+    }, 250);
+  });
+}
+
+async function showEpubChapter(index: number, ratio = 0): Promise<void> {
+  if (!epubBytes || !epubMeta) return;
+  const total = epubMeta.chapters.length;
+  if (index < 0 || index >= total) return;
+  try {
+    const content = epub_chapter_js(epubBytes, index) as { title: string; html: string };
+    const article = document.getElementById("epub-content");
+    const scroller = document.getElementById("epub-scroll");
+    if (!article || !scroller) return;
+    epubChapter = index;
+    article.innerHTML = sanitizeEpubHtml(content.html);
+    article.style.fontSize = `${epubFontSize}px`;
+    $("epub-pos").textContent = `${index + 1} / ${total} · ${epubMeta.chapters[index].title}`;
+    $<HTMLButtonElement>("epub-prev").disabled = index <= 0;
+    $<HTMLButtonElement>("epub-next").disabled = index >= total - 1;
+    scroller.scrollTop = 0;
+    if (ratio > 0) {
+      requestAnimationFrame(() => {
+        const max = scroller.scrollHeight - scroller.clientHeight;
+        if (max > 0) scroller.scrollTop = ratio * max;
+      });
+    }
+    if (epubSaveTimer) {
+      window.clearTimeout(epubSaveTimer);
+      epubSaveTimer = undefined;
+    }
+    saveEpubPos(index, ratio);
+  } catch (e) {
+    log(`EPUB 章節載入失敗：${String(e)}`, "err");
+    document.body.classList.remove("log-hidden");
+  }
+}
+
+function changeEpubFont(delta: number): void {
+  epubFontSize = Math.max(14, Math.min(26, epubFontSize + delta));
+  const article = document.getElementById("epub-content");
+  if (article) article.style.fontSize = `${epubFontSize}px`;
+  try {
+    localStorage.setItem(EPUB_FONT_KEY, String(epubFontSize));
+  } catch {
+    // 無法寫入時僅本次生效
+  }
+}
+
+function openEpubToc(): void {
+  if (!epubMeta) return;
+  const list = $("epub-toc-list");
+  list.replaceChildren();
+  $("epub-toc-title").textContent = `目錄（${epubMeta.chapters.length}）`;
+  for (const ch of epubMeta.chapters) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `epub-toc-item${ch.index === epubChapter ? " active" : ""}`;
+    btn.textContent = ch.title;
+    btn.addEventListener("click", () => {
+      $("epub-toc-modal").hidden = true;
+      void showEpubChapter(ch.index, 0);
+    });
+    list.append(btn);
+  }
+  $("epub-toc-modal").hidden = false;
+}
+
+$("epub-toc-close").addEventListener("click", () => {
+  $("epub-toc-modal").hidden = true;
+});
+$("epub-toc-modal").addEventListener("click", (e) => {
+  if (e.target === $("epub-toc-modal")) $("epub-toc-modal").hidden = true;
+});
+
+async function openEpub(file: {
+  path: string;
+  name: string;
+  bytes: Uint8Array;
+}): Promise<void> {
+  try {
+    const meta = epub_meta_js(file.bytes) as EpubMeta;
+    if (!meta.chapters?.length) throw new Error("EPUB 沒有章節");
+    epubBytes = file.bytes;
+    epubMeta = meta;
+    epubChapter = 0;
+    state.path = file.path || null;
+    state.name = file.name;
+    state.size = file.bytes.length;
+    state.dirty = false;
+    setKind("epub");
+    refreshInfo();
+    renderEpubShell();
+    const saved = loadEpubPos();
+    await showEpubChapter(saved?.chapter ?? 0, saved?.ratio ?? 0);
+    const author = meta.author ? `／${meta.author}` : "";
+    log(
+      `開啟 ${file.name} — ${fmtSize(file.bytes.length)}（EPUB《${meta.title}》${author}，${meta.chapters.length} 章）`,
+      "ok",
+    );
+  } catch (e) {
+    log(`EPUB 開啟失敗：${String(e)}`, "err");
+    document.body.classList.remove("log-hidden");
+  }
+}
+
 async function handleOpenedFile(file: {
   path: string;
   name: string;
@@ -1889,6 +2123,10 @@ async function handleOpenedFile(file: {
   }
   if (kind === "pptx") {
     await openPptx(file);
+    return;
+  }
+  if (kind === "epub") {
+    await openEpub(file);
     return;
   }
 
@@ -2218,6 +2456,22 @@ async function buildPrintBody(): Promise<string | null> {
       .map((src, i) => `<img class="pdf-page" src="${src}" alt="第 ${i + 1} 頁" />`)
       .join('<div class="page-break"></div>');
   }
+  if (kind === "epub") {
+    if (!epubBytes || !epubMeta) return null;
+    const parts: string[] = [];
+    for (const ch of epubMeta.chapters) {
+      try {
+        const content = epub_chapter_js(epubBytes, ch.index) as { title: string; html: string };
+        parts.push(
+          `<section><h2>${printEscape(ch.title)}</h2><div class="markdown-body">${sanitizeEpubHtml(content.html)}</div></section>`,
+        );
+      } catch {
+        // 單一章節失敗不影響其他章節列印
+      }
+    }
+    return parts.join('<div class="page-break"></div>');
+  }
+
   const isOdt = kind === "odf" && odfKind === "text";
   const isOds = kind === "odf" && odfKind === "spreadsheet";
   const isOdp = kind === "odf" && odfKind === "presentation";
@@ -2476,6 +2730,9 @@ async function closeFile(): Promise<void> {
   xlsxBytes = null;
   xlsxSheets = [];
   xlsxView.replaceChildren();
+  epubBytes = null;
+  epubMeta = null;
+  epubView.replaceChildren();
   preview.replaceChildren();
   editor.value = "";
   state.path = null;
@@ -3316,8 +3573,9 @@ async function boot(): Promise<void> {
     await initOdf();
     await initXlsx();
     await initPptx();
+    await initEpub();
     log(
-      `WASM 核心載入完成（textcodec v${textcodecVersion()}、mdrender v${mdrenderVersion()}、docx v${docxVersion()}、odf v${odfVersion()}、xlsx v${xlsxVersion()}、pptx v${pptxVersion()}）`,
+      `WASM 核心載入完成（textcodec v${textcodecVersion()}、mdrender v${mdrenderVersion()}、docx v${docxVersion()}、odf v${odfVersion()}、xlsx v${xlsxVersion()}、pptx v${pptxVersion()}、epub v${epubVersion()}）`,
       "ok",
     );
   } catch (e) {

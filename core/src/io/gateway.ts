@@ -54,6 +54,7 @@ const DOC_FILTERS = [
   {
     name: "文件",
     extensions: [
+      "epub",
       "txt",
       "md",
       "markdown",

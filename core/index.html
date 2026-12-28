@@ -111,6 +111,7 @@
       <div class="docx-view" id="docx-view"></div>
       <div class="odf-view" id="odf-view"></div>
       <div class="xlsx-view" id="xlsx-view"></div>
+      <div class="epub-view" id="epub-view"></div>
     </main>
 
     <section class="log" id="log" aria-live="polite"></section>
@@ -144,6 +145,18 @@
     <!-- 圖片全螢幕預覽 -->
     <div class="img-modal" id="img-modal" hidden>
       <img id="img-full" alt="" />
+    </div>
+
+    <!-- EPUB 目錄 -->
+    <div class="annot-modal" id="epub-toc-modal" hidden>
+      <div class="annot-card epub-toc-card">
+        <h2 id="epub-toc-title">目錄</h2>
+        <div class="epub-toc-list" id="epub-toc-list"></div>
+        <div class="annot-actions">
+          <span class="spacer"></span>
+          <button id="epub-toc-close" type="button">關閉</button>
+        </div>
+      </div>
     </div>
 
     <!-- 列印 -->
