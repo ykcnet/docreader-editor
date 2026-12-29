@@ -19,8 +19,71 @@ import type {
 } from "pdfjs-dist";
 import { TextLayer, setLayerDimensions } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import { repairPdf } from "./pdfRepair";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
+
+// pdf.js 6 的 CCITT／JBIG2 掃描圖由 WASM 解碼；沒給 wasmUrl 會全部解碼失敗（頁面空白）。
+// wasm 檔由 vite.config.ts 複製到 dist/pdfjs-wasm/。
+function pdfWasmUrl(): string {
+  return new URL("pdfjs-wasm/", document.baseURI).href;
+}
+
+function openPdfTask(data: Uint8Array): PDFDocumentLoadingTask {
+  return pdfjsLib.getDocument({ data: data.slice(), wasmUrl: pdfWasmUrl() });
+}
+
+async function probeDocument(doc: PDFDocumentProxy): Promise<boolean> {
+  const n = Math.min(doc.numPages, 3);
+  for (let i = 1; i <= n; i++) {
+    try {
+      await doc.getPage(i);
+      return true;
+    } catch {
+      // 繼續試下一頁
+    }
+  }
+  return false;
+}
+
+/** 先正常載入；頁樹壞到連前三頁都打不開時，改載入掃描重建後的修復版。 */
+async function openPdfDocument(
+  bytes: Uint8Array,
+): Promise<{ task: PDFDocumentLoadingTask; doc: PDFDocumentProxy; repaired: boolean }> {
+  const task = openPdfTask(bytes);
+  let doc: PDFDocumentProxy;
+  try {
+    doc = await task.promise;
+  } catch (firstError) {
+    void task.destroy();
+    const repaired = repairPdf(bytes);
+    if (!repaired) throw firstError;
+    const task2 = openPdfTask(repaired.bytes);
+    try {
+      const doc2 = await task2.promise;
+      return { task: task2, doc: doc2, repaired: true };
+    } catch {
+      void task2.destroy();
+      throw firstError;
+    }
+  }
+  if (await probeDocument(doc)) return { task, doc, repaired: false };
+  const repaired = repairPdf(bytes);
+  if (repaired) {
+    const task2 = openPdfTask(repaired.bytes);
+    try {
+      const doc2 = await task2.promise;
+      if (await probeDocument(doc2)) {
+        void task.destroy();
+        return { task: task2, doc: doc2, repaired: true };
+      }
+      void task2.destroy();
+    } catch {
+      void task2.destroy();
+    }
+  }
+  return { task, doc, repaired: false };
+}
 
 export type PdfMode = "scroll" | "page";
 
@@ -48,6 +111,7 @@ interface PageSlot {
   height: number;
   rendered: boolean;
   rendering: boolean;
+  missing: boolean;
 }
 
 export interface SearchResult {
@@ -68,6 +132,8 @@ export class PdfViewer {
   private observer: IntersectionObserver | null = null;
   private scrollHandler: (() => void) | null = null;
   private renderToken = 0;
+  private repaired = false;
+  private damagedPages = 0;
 
   /** 每頁純文字快取（搜尋用） */
   private textCache = new Map<number, string>();
@@ -105,18 +171,35 @@ export class PdfViewer {
     return this.hitCursor + 1;
   }
 
+  /** 是否使用了掃描重建後的修復版 PDF */
+  get isRepaired(): boolean {
+    return this.repaired;
+  }
+
+  /** 無法載入／渲染、已標示「此頁無法顯示」的頁數 */
+  get damagedCount(): number {
+    return this.damagedPages;
+  }
+
   async load(bytes: Uint8Array): Promise<void> {
     this.destroy();
-    const task = pdfjsLib.getDocument({ data: bytes.slice() });
+    const { task, doc, repaired } = await openPdfDocument(bytes);
     this.loadingTask = task;
-    const doc = await task.promise;
     this.doc = doc;
+    this.repaired = repaired;
 
     const baseSizes: { w: number; h: number }[] = [];
+    const missingSet = new Set<number>();
+    let lastSize = { w: 595.28, h: 841.89 };
     for (let i = 1; i <= doc.numPages; i++) {
-      const page = await doc.getPage(i);
-      const vp = page.getViewport({ scale: 1 });
-      baseSizes.push({ w: vp.width, h: vp.height });
+      try {
+        const page = await doc.getPage(i);
+        const vp = page.getViewport({ scale: 1 });
+        lastSize = { w: vp.width, h: vp.height };
+      } catch {
+        missingSet.add(i);
+      }
+      baseSizes.push(lastSize);
     }
 
     this.slots = [];
@@ -140,10 +223,14 @@ export class PdfViewer {
         height: size.h,
         rendered: false,
         rendering: false,
+        missing: false,
       });
     });
 
     this.root.replaceChildren(frag);
+    this.slots.forEach((slot, idx) => {
+      if (missingSet.has(idx + 1)) this.markMissing(slot);
+    });
     this.current = 1;
     this.cb.onTotal?.(doc.numPages);
 
@@ -209,6 +296,7 @@ export class PdfViewer {
       }
       slot.textDiv?.remove();
       slot.textDiv = null;
+      if (slot.missing) this.sizeMissingMark(slot);
     }
     this.marks = [];
     this.cb.onScale?.(scale);
@@ -472,22 +560,52 @@ export class PdfViewer {
     this.cb.onDebug?.(message);
   }
 
+  /** 損壞頁：加上「此頁無法顯示」浮水印（重複呼叫只計一次損壞頁數） */
+  private markMissing(slot: PageSlot): void {
+    if (!slot.missing) {
+      slot.missing = true;
+      this.damagedPages++;
+    }
+    slot.wrapper.classList.add("is-missing");
+    let mark = slot.wrapper.querySelector<HTMLElement>(".pdf-missing-mark");
+    if (!mark) {
+      mark = document.createElement("div");
+      mark.className = "pdf-missing-mark";
+      mark.textContent = "此頁無法顯示";
+      slot.wrapper.appendChild(mark);
+    }
+    this.sizeMissingMark(slot);
+  }
+
+  private sizeMissingMark(slot: PageSlot): void {
+    const mark = slot.wrapper.querySelector<HTMLElement>(".pdf-missing-mark");
+    if (!mark) return;
+    const width = slot.width * (this.scale || 0.5);
+    mark.style.fontSize = `${Math.max(13, Math.round(width * 0.085))}px`;
+  }
+
   private async render(pageNumber: number): Promise<void> {
     const slot = this.slots[pageNumber - 1];
     if (!slot || slot.rendered || slot.rendering || !this.doc) return;
+    if (slot.missing) {
+      slot.rendered = true;
+      return;
+    }
     slot.rendering = true;
     const token = this.renderToken;
     this.dbg(`render p${pageNumber} scale=${this.scale.toFixed(3)} token=${token}`);
 
+    let page: PDFPageProxy;
+    let viewport: ReturnType<PDFPageProxy["getViewport"]>;
     try {
-      const page: PDFPageProxy = await this.doc.getPage(pageNumber);
+      page = await this.doc.getPage(pageNumber);
       if (token !== this.renderToken) {
         slot.rendering = false;
         // 尺寸在渲染途中改變：重新排隊，否則這一頁會停在空白
         window.setTimeout(() => this.render(pageNumber), 0);
         return;
       }
-      const viewport = page.getViewport({ scale: this.scale });
+      viewport = page.getViewport({ scale: this.scale });
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const canvas = slot.canvas ?? document.createElement("canvas");
       if (!slot.canvas) {
@@ -510,8 +628,16 @@ export class PdfViewer {
       this.dbg(
         `  drawn p${pageNumber} ${Math.round(viewport.width)}x${Math.round(viewport.height)} dpr=${dpr} canvas=${canvas.width}x${canvas.height}`,
       );
+    } catch (e) {
+      slot.rendering = false;
+      slot.rendered = true;
+      this.markMissing(slot);
+      this.dbg(`  failed p${pageNumber}: ${String(e)}`);
+      return;
+    }
 
-      // 文字層（可選取、可搜尋高亮）
+    // 文字層（可選取、可搜尋高亮）：文字層失敗不影響頁面圖片顯示
+    try {
       slot.textDiv?.remove();
       const textDiv = document.createElement("div");
       textDiv.className = "textLayer";
@@ -524,14 +650,13 @@ export class PdfViewer {
         viewport,
       });
       await textLayer.render();
-
-      slot.rendered = true;
-      slot.rendering = false;
-      this.cb.onPageRendered?.(pageNumber, slot.wrapper);
     } catch (e) {
-      slot.rendering = false;
-      this.cb.onError?.(`第 ${pageNumber} 頁渲染失敗：${String(e)}`);
+      this.dbg(`  textLayer p${pageNumber} failed: ${String(e)}`);
     }
+
+    slot.rendered = true;
+    slot.rendering = false;
+    this.cb.onPageRendered?.(pageNumber, slot.wrapper);
   }
 
   destroy(): void {
@@ -557,31 +682,56 @@ export class PdfViewer {
       this.loadingTask = null;
     }
     this.current = 1;
+    this.repaired = false;
+    this.damagedPages = 0;
   }
 }
 
 export { MIN_SCALE, MAX_SCALE };
 
+function missingPageDataUrl(): string {
+  const canvas = document.createElement("canvas");
+  canvas.width = 842;
+  canvas.height = 1191;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    ctx.rotate(-Math.PI / 6);
+    ctx.fillStyle = "rgba(160, 40, 40, 0.38)";
+    ctx.font = "bold 64px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("此頁無法顯示", 0, 0);
+  }
+  return canvas.toDataURL("image/jpeg", 0.85);
+}
+
 /** 把整份 PDF 逐頁算圖成 JPEG data URL（列印用）。 */
 export async function renderPdfToImages(bytes: Uint8Array): Promise<string[]> {
-  const doc = await pdfjsLib.getDocument({ data: bytes.slice() }).promise;
+  const { task, doc } = await openPdfDocument(bytes);
   const out: string[] = [];
   try {
     for (let i = 1; i <= doc.numPages; i++) {
-      const page: PDFPageProxy = await doc.getPage(i);
-      const viewport = page.getViewport({ scale: 1.6 });
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.ceil(viewport.width);
-      canvas.height = Math.ceil(viewport.height);
-      const ctx = canvas.getContext("2d");
-      if (!ctx) throw new Error("無法取得 canvas context");
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      await page.render({ canvas, viewport }).promise;
-      out.push(canvas.toDataURL("image/jpeg", 0.85));
+      try {
+        const page: PDFPageProxy = await doc.getPage(i);
+        const viewport = page.getViewport({ scale: 1.6 });
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        const ctx = canvas.getContext("2d");
+        if (!ctx) throw new Error("無法取得 canvas context");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        await page.render({ canvas, viewport }).promise;
+        out.push(canvas.toDataURL("image/jpeg", 0.85));
+      } catch {
+        out.push(missingPageDataUrl());
+      }
     }
   } finally {
-    doc.cleanup();
+    await task.destroy();
   }
   return out;
 }

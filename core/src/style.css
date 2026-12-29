@@ -1254,6 +1254,30 @@ textarea {
   pointer-events: none;
 }
 
+/* 損壞頁浮水印：疊在白色頁面上，字級由 PDF 模組依頁寬設定 */
+.pdf-page.is-missing {
+  background: #fff;
+}
+/* 墨水屏的外層濾鏡會把白色反成黑色；損壞頁沒有 canvas 可再反轉，
+   所以底色先給黑，反轉後才和其他頁面一樣呈紙色 */
+body.eink .pdf-page.is-missing {
+  background: #000;
+}
+.pdf-missing-mark {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%) rotate(-28deg);
+  max-width: 90%;
+  text-align: center;
+  white-space: nowrap;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: rgba(160, 40, 40, 0.38);
+  pointer-events: none;
+  user-select: none;
+}
+
 .pdf-controls {
   display: flex;
   align-items: center;
@@ -1540,6 +1564,11 @@ body.eink > *:not(#print-root) .textLayer,
 body.eink > *:not(#print-root) .pdf-annot-layer,
 body.eink > *:not(#print-root) .pdf-hit {
   filter: invert(1);
+}
+
+/* 損壞頁浮水印在墨水屏下不反轉：改給近白色，外層濾鏡反轉後就成了紙上的深灰浮水印 */
+body.eink .pdf-missing-mark {
+  color: rgba(255, 255, 255, 0.5);
 }
 
 /* 濾鏡讓每個 body 子元素自成 stacking context，選單的 z-index 只能在 toolbar

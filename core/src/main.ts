@@ -706,6 +706,12 @@ async function openPdf(file: {
       `開啟 ${file.name} — ${fmtSize(file.bytes.length)}，共 ${viewer.total} 頁（${ms} ms）`,
       "ok",
     );
+    if (viewer.isRepaired) {
+      log(`PDF 結構損壞，已自動修復並重建頁面索引（可顯示 ${viewer.total} 頁）`);
+    }
+    if (viewer.damagedCount > 0) {
+      log(`有 ${viewer.damagedCount} 頁無法顯示，已以「此頁無法顯示」標示`, "err");
+    }
     if (location.hash === "#debug") {
       log(
         `[layout] vw=${window.innerWidth} dpr=${window.devicePixelRatio} body=${document.body.scrollWidth} ctl=${Math.round($("pdf-controls").getBoundingClientRect().width)}`,
