@@ -61,33 +61,42 @@
     </div>
 
     <div class="pdf-controls" id="pdf-controls" hidden>
-      <div class="seg" id="pdf-mode">
-        <button type="button" data-pdf-mode="scroll" class="active">連續</button>
-        <button type="button" data-pdf-mode="page">單頁</button>
+      <div class="pdf-group pdf-nav">
+        <div class="seg" id="pdf-mode">
+          <button type="button" data-pdf-mode="scroll" class="active">連續</button>
+          <button type="button" data-pdf-mode="page">單頁</button>
+        </div>
+        <button id="pdf-prev" type="button" aria-label="上一頁">◀</button>
+        <span class="page-indicator">
+          <input id="pdf-page-input" type="text" inputmode="numeric" value="1" aria-label="頁碼" />
+          <span>/</span>
+          <span id="pdf-page-total">0</span>
+        </span>
+        <button id="pdf-next" type="button" aria-label="下一頁">▶</button>
       </div>
-      <button id="pdf-prev" type="button" aria-label="上一頁">◀</button>
-      <span class="page-indicator">
-        <input id="pdf-page-input" type="text" inputmode="numeric" value="1" aria-label="頁碼" />
-        <span>/</span>
-        <span id="pdf-page-total">0</span>
-      </span>
-      <button id="pdf-next" type="button" aria-label="下一頁">▶</button>
+      <div class="pdf-group pdf-zoom">
+        <button id="pdf-zoom-out" type="button" aria-label="縮小">−</button>
+        <span id="pdf-zoom-label">100%</span>
+        <button id="pdf-zoom-in" type="button" aria-label="放大">＋</button>
+        <button id="pdf-zoom-fit" type="button" title="適合寬度"><span class="label-wide">適合寬度</span><span class="label-short">適寬</span></button>
+      </div>
       <span class="spacer"></span>
-      <button id="pdf-zoom-out" type="button" aria-label="縮小">−</button>
-      <span id="pdf-zoom-label">100%</span>
-      <button id="pdf-zoom-in" type="button" aria-label="放大">＋</button>
-      <button id="pdf-zoom-fit" type="button">適合寬度</button>
-      <button id="btn-annot-highlight" type="button">螢光</button>
-      <button id="btn-annot-note" type="button">備註</button>
-      <span class="annot-colors" id="annot-colors">
-        <button type="button" data-color="yellow" class="swatch yellow active" title="黃色"></button>
-        <button type="button" data-color="green" class="swatch green" title="綠色"></button>
-        <button type="button" data-color="pink" class="swatch pink" title="粉紅"></button>
-      </span>
-      <button id="btn-annot-list" type="button">列表</button>
-      <button id="btn-annot-export" type="button">匯出</button>
-      <button id="btn-annot-import" type="button">匯入</button>
-      <span id="annot-count" class="search-count"></span>
+      <div class="pdf-group pdf-annot" id="pdf-annot">
+        <button id="pdf-annot-toggle" class="pdf-annot-toggle" type="button" aria-expanded="false" aria-controls="pdf-annot-tools">標註 ▾</button>
+        <div class="pdf-annot-tools" id="pdf-annot-tools">
+          <button id="btn-annot-highlight" type="button">螢光</button>
+          <button id="btn-annot-note" type="button">備註</button>
+          <span class="annot-colors" id="annot-colors">
+            <button type="button" data-color="yellow" class="swatch yellow active" title="黃色"></button>
+            <button type="button" data-color="green" class="swatch green" title="綠色"></button>
+            <button type="button" data-color="pink" class="swatch pink" title="粉紅"></button>
+          </span>
+          <button id="btn-annot-list" type="button">列表</button>
+          <button id="btn-annot-export" type="button">匯出</button>
+          <button id="btn-annot-import" type="button">匯入</button>
+          <span id="annot-count" class="search-count"></span>
+        </div>
+      </div>
       <div class="pdf-search">
         <input
           id="pdf-search"

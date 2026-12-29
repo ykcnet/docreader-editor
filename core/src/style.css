@@ -1279,10 +1279,12 @@ body.eink .pdf-page.is-missing {
 }
 
 .pdf-controls {
+  position: relative;
+  z-index: 20;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px 8px;
   padding: 6px 12px;
   background: #17191e;
   border-bottom: 1px solid var(--border);
@@ -1293,6 +1295,14 @@ body.eink .pdf-page.is-missing {
 
 .pdf-controls[hidden] {
   display: none;
+}
+
+.pdf-controls .pdf-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 6px;
+  min-width: 0;
 }
 
 .pdf-controls .seg {
@@ -1341,8 +1351,12 @@ body.eink .pdf-page.is-missing {
 }
 
 .pdf-controls .spacer {
-  flex: 1 1 auto;
-  min-width: 8px;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.pdf-controls .search-count:empty {
+  display: none;
 }
 
 #pdf-zoom-label {
@@ -1350,8 +1364,56 @@ body.eink .pdf-page.is-missing {
   text-align: center;
 }
 
+.label-short {
+  display: none;
+}
+
+/* 標註工具：寬螢幕直接展開，窄螢幕收進「標註 ▾」下拉面板 */
+.pdf-annot-toggle {
+  display: none;
+}
+
+.pdf-annot-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+@media (max-width: 1023px) {
+  .pdf-annot-toggle {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .pdf-annot-tools {
+    display: none;
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 12px;
+    z-index: 60;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    max-width: calc(100% - 24px);
+    padding: 10px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+  }
+
+  .pdf-annot.open .pdf-annot-tools {
+    display: flex;
+  }
+
+  .pdf-annot.open .pdf-annot-toggle {
+    background: #2f3a4d;
+    color: #cfe0ff;
+  }
+}
+
 .pdf-search {
-  flex: 1 1 100%;
+  flex: 1 1 220px;
+  min-width: 190px;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1377,6 +1439,68 @@ body.eink .pdf-page.is-missing {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+@media (max-width: 520px) {
+  .pdf-controls {
+    gap: 5px 6px;
+    padding: 5px 8px;
+  }
+
+  .pdf-controls .pdf-group {
+    gap: 4px;
+  }
+
+  .pdf-controls button {
+    padding: 4px 7px;
+    min-height: 30px;
+    font-size: 12px;
+  }
+
+  .pdf-controls .seg button {
+    padding: 4px 7px;
+    min-height: 30px;
+    font-size: 12px;
+  }
+
+  .pdf-controls input {
+    width: 38px;
+    padding: 3px 4px;
+    font-size: 12px;
+  }
+
+  #pdf-zoom-label {
+    min-width: 34px;
+    font-size: 12px;
+  }
+
+  .label-wide {
+    display: none;
+  }
+
+  .label-short {
+    display: inline;
+  }
+
+  .pdf-search {
+    min-width: 0;
+  }
+
+  .pdf-search input {
+    padding: 5px 8px;
+    font-size: 12px;
+  }
+
+  .pdf-search .search-count {
+    min-width: 44px;
+  }
+
+  .pdf-annot-tools {
+    right: 8px;
+    max-width: calc(100% - 16px);
+    gap: 4px;
+    padding: 8px;
+  }
 }
 
 /* PDF 文字層：透明文字疊在 canvas 上，供選取與搜尋高亮 */

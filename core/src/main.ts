@@ -514,6 +514,7 @@ function setKind(kind: DocKind, render: DocKind = kind): void {
   pdfControls.hidden = render !== "pdf";
 
   if (render !== "pdf" && previous === "pdf") {
+    closePdfAnnotMenu();
     viewer?.destroy();
     viewer = null;
   }
@@ -3906,6 +3907,34 @@ $("pdf-zoom-fit").addEventListener("click", () => {
   if (!viewer) return;
   autoFit = true;
   viewer.fitWidth();
+});
+
+// 窄螢幕的「標註 ▾」下拉面板
+function closePdfAnnotMenu(): void {
+  const box = document.getElementById("pdf-annot");
+  if (!box?.classList.contains("open")) return;
+  box.classList.remove("open");
+  document.getElementById("pdf-annot-toggle")?.setAttribute("aria-expanded", "false");
+}
+
+$("pdf-annot-toggle").addEventListener("click", (e) => {
+  e.stopPropagation();
+  const box = $("pdf-annot");
+  const open = !box.classList.contains("open");
+  box.classList.toggle("open", open);
+  $("pdf-annot-toggle").setAttribute("aria-expanded", String(open));
+});
+
+$("pdf-annot-tools").addEventListener("click", (e) => {
+  const target = e.target as HTMLElement | null;
+  if (target?.closest("button")) closePdfAnnotMenu();
+});
+
+document.addEventListener("pointerdown", (e) => {
+  const box = document.getElementById("pdf-annot");
+  if (!box?.classList.contains("open")) return;
+  const target = e.target as HTMLElement | null;
+  if (!target?.closest("#pdf-annot")) closePdfAnnotMenu();
 });
 
 // ---------- PDF 搜尋 ----------
