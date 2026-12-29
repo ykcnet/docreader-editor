@@ -3,8 +3,8 @@
 - 更新日期：2026-12-29
 - 專案根目錄：`M:\dev\projects\DocReader-Editor`
 - 遠端：`https://github.com/ykcnet/docreader-editor`（公開，分支 `main`）
-- 版本：`0.1.20`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.20`）
-- 最新 commit：`2b0d997`（工作區乾淨）
+- 版本：`0.1.21`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.21`）
+- 最新 commit：`f1a2094`（工作區乾淨）
 - 進度摘要：PDF 標註（錨定／匯入／改色／批次）、Markdown 四種檢視、
   ODS 重複列欄編輯、舊版 `.doc` 唯讀、新檔（TXT／MD）＋自動存檔＋關閉、
   Android「開啟方式／分享」、DOCX／ODT／PPTX 內嵌圖片顯示、
@@ -12,6 +12,9 @@
   列印（印表機清單＋全格式列印）、墨水屏護眼模式、亮度調整、
   updater 多次發版與雙平台提示、Android 正式簽章金鑰、
   PDF 掃描圖 WASM 解碼、損壞 PDF 自動修復與「此頁無法顯示」浮水印
+- 0.1.21 已發版：Windows 8.40 MB、APK 20.68 MB，均已安裝；EPUB 電子書全屏閱讀
+  （系統全螢幕、上方工具列收起／點上緣或下滑叫回、底部浮動回首頁／第一章／
+  上一頁／下一頁／退出、跨章翻頁；Windows 實測，Android 已安裝待解鎖補測）
 - 0.1.20 已發版：Windows 8.37 MB、APK 20.65 MB，均已安裝；PDF 修復穩健度
   （檔案／物件號上限、截斷 stream 容錯、標準 20-byte xref、load 並發序號、
   列印記憶體、清理錯誤與 vite 資源路由防護）
@@ -148,6 +151,10 @@
 | 0.1.19 安裝 | Windows 靜默安裝後 `FileVersion=0.1.19`；APK `versionName=0.1.19` | — |
 | 0.1.20 修復回歸 | 五本損壞 PDF 仍為 354／327／14／444／268 頁、getPage 0 失敗；20-byte xref 偏移逐筆驗證通過；空檔／非 PDF／超大物件號回 null、截斷 stream 仍能掃到後續頁 | Node 測試 |
 | 0.1.20 安裝 | Windows `FileVersion=0.1.20`、開啟第2集修復檔 268 頁；APK `versionName=0.1.20`（0.1.20 實機鎖屏未重截畫面；0.1.19 已實機驗證修復 PDF） | Windows App CDP |
+| 0.1.21 EPUB 全屏（Windows） | 系統全屏 1920×1080，header／infobar／EPUB 工具列收起，底部浮動列：回首頁／第一章／▲上一頁／頁碼／▼下一頁／退出 | `win-epub-0121-immersive.png` |
+| 0.1.21 工具列叫回 | 點上緣或下滑顯示工具列，4.5 秒自動收起；Esc／退出恢復原視窗 1100×760 | `win-epub-0121-toolbar.png` |
+| 0.1.21 操作鍵 | 捲動模式上下捲動、章末接下一章、章首回首接上一章、第一章、回首頁（退出全屏並開書櫃，書櫃 3 本） | Windows CDP 實測 |
+| 0.1.21 安裝 | Windows `FileVersion=0.1.21`；APK `versionName=0.1.21`（Android 實機鎖屏，全屏 UI 待解鎖補測） | — |
 
 ## [限制] 已知問題
 
@@ -211,6 +218,18 @@
     模式都存在 localStorage（`docreader-epub-mode/line/family`）。
   - 目錄巢狀：`epub-read` 的 `toc[]` 帶 `level`（nav 依 `<ol>` 深度、NCX 依
     navPoint 深度）、`chapter`、`fragment`；前端依 level 縮排並支援錨點跳轉。
+  - 0.1.21 全屏：`body.epub-immersive` 隱藏 header.toolbar／.infobar／.log，`.epub-toolbar`
+    改絕對定位、預設 `translateY(-110%)`，`body.epub-immersive.epub-toolbar-shown`
+    才滑下（`.epub-reveal-zone` 上緣 34px 點擊或 pointer 下滑 ≥12px 叫出，
+    4.5 秒自動收起；點內容／scroll 收起）。系統全屏用 Tauri
+    `getCurrentWindow().setFullscreen`，capabilities 需
+    `core:window:allow-set-fullscreen`；瀏覽器 fallback Fullscreen API。
+    底部 `.epub-fab`（僅沉浸顯示）：回首頁（退出全屏＋saveEpubPos＋書櫃）、
+    第一章、上一頁／下一頁、頁碼／章數、退出；`.epub-scroll` 沉浸底部留 86px。
+    `epubTurn()`：分頁模式翻頁、捲動模式捲 85% 視窗，章末／章首跨章；
+    全屏方向鍵（含上下）／PageUp／PageDown、Esc 退出；`epubGoHome` 開書櫃。
+    paged 版面高度改依 scroller computed padding 計算。setKind 非 epub／
+    closeFile／openEpub 會 `cleanupEpubImmersive()`。
   - 0.1.17：章節內 `a[href]` 由 `#epub-content` 委派攔截：跨章節相對路徑
     （以目前章節 href 目錄解析）跳章；`#frag` 或同檔連結捲到錨點；
     http/https 交 `plugin-opener` `openUrl`，不讓 WebView 導走。
@@ -315,7 +334,7 @@
 1. **列印行為說明**：Windows 系統對話框無法預選非預設印表機（WebView2 限制，
    已標示「預設印表機」；要選特定印表機請直接點清單中的印表機）；Android 偵測
    到的印表機仍由系統列印視窗選擇
-2. **Android 實機補測**：0.1.20 已安裝但裝置鎖屏未重測 UI；解鎖後可開一次損壞 PDF 確認（0.1.19 已驗證最後一冊、第1集）
+2. **Android 實機補測**：0.1.21 已安裝但裝置鎖屏；解鎖後補測 EPUB 全屏（系統列是否隱藏、浮動列／工具列下拉）與損壞 PDF（0.1.19 已驗證最後一冊、第1集）
 3. **Windows Authenticode 憑證**（選配；使用者已表示暫時不做）
 4. **發版流程**：三個版本號 → Android 用 `pnpm android:release`
    （`tools\build-android.ps1`，自動 patch manifest／MainActivity 還原／簽章）→
