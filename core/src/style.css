@@ -1614,6 +1614,7 @@ body.eink::after {
 /* ---------- EPUB 電子書 ---------- */
 
 .epub-view {
+  position: relative;
   display: none;
   flex-direction: column;
   min-height: 0;
@@ -2000,4 +2001,94 @@ body.eink::after {
   color: var(--muted);
   min-width: 64px;
   text-align: center;
+}
+
+/* EPUB 全螢幕（沉浸）模式 */
+body.epub-immersive > header.toolbar,
+body.epub-immersive > .infobar,
+body.epub-immersive > .log {
+  display: none !important;
+}
+
+.epub-reveal-zone {
+  display: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 34px;
+  z-index: 32;
+  cursor: pointer;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.epub-fab {
+  display: none;
+  position: absolute;
+  left: 50%;
+  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 31;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: calc(100% - 16px);
+  padding: 6px 8px;
+  background: rgba(20, 22, 26, 0.82);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
+}
+
+.epub-fab button {
+  padding: 6px 10px;
+  font-size: 13px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.epub-fab-pos {
+  font-size: 12px;
+  color: var(--muted);
+  min-width: 58px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+body.epub-immersive .epub-reveal-zone {
+  display: block;
+}
+
+body.epub-immersive .epub-fab {
+  display: flex;
+}
+
+body.epub-immersive .epub-toolbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 34;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  white-space: nowrap;
+  transform: translateY(-110%);
+  transition: transform 0.2s ease;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  -webkit-overflow-scrolling: touch;
+}
+
+body.epub-immersive.epub-toolbar-shown .epub-toolbar {
+  transform: translateY(0);
+}
+
+body.epub-immersive .epub-pager {
+  display: none !important;
+}
+
+body.epub-immersive .epub-scroll,
+body.epub-immersive .epub-scroll.paged {
+  padding-bottom: 86px;
 }
