@@ -12,9 +12,15 @@ function pdfjsWasmAssets(): Plugin {
     name: "pdfjs-wasm-assets",
     configureServer(server) {
       server.middlewares.use("/pdfjs-wasm", (req, res, next) => {
-        const raw = decodeURIComponent((req.url ?? "").split("?")[0])
-          .replace(/^\/+/, "")
-          .replace(/^pdfjs-wasm\//, "");
+        let raw: string;
+        try {
+          raw = decodeURIComponent((req.url ?? "").split("?")[0])
+            .replace(/^\/+/, "")
+            .replace(/^pdfjs-wasm\//, "");
+        } catch {
+          next();
+          return;
+        }
         const name = path.basename(raw);
         if (!name || name !== raw) {
           next();
@@ -37,6 +43,10 @@ function pdfjsWasmAssets(): Plugin {
       });
     },
     generateBundle() {
+      if (!fs.existsSync(pdfjsWasmDir)) {
+        this.warn(`找不到 pdf.js wasm 目錄：${pdfjsWasmDir}（掃描型 PDF 圖片可能無法解碼）`);
+        return;
+      }
       for (const name of fs.readdirSync(pdfjsWasmDir)) {
         const file = path.join(pdfjsWasmDir, name);
         if (!fs.statSync(file).isFile()) continue;

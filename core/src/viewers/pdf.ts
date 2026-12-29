@@ -33,6 +33,20 @@ function openPdfTask(data: Uint8Array): PDFDocumentLoadingTask {
   return pdfjsLib.getDocument({ data: data.slice(), wasmUrl: pdfWasmUrl() });
 }
 
+function destroyTask(task: PDFDocumentLoadingTask | null): void {
+  if (!task) return;
+  void task.destroy().catch(() => {});
+}
+
+function tryRepair(bytes: Uint8Array) {
+  try {
+    return repairPdf(bytes);
+  } catch (e) {
+    console.warn("[pdf] 損壞修復失敗", e);
+    return null;
+  }
+}
+
 async function probeDocument(doc: PDFDocumentProxy): Promise<boolean> {
   const n = Math.min(doc.numPages, 3);
   for (let i = 1; i <= n; i++) {
@@ -55,31 +69,33 @@ async function openPdfDocument(
   try {
     doc = await task.promise;
   } catch (firstError) {
-    void task.destroy();
-    const repaired = repairPdf(bytes);
+    destroyTask(task);
+    const repaired = tryRepair(bytes);
     if (!repaired) throw firstError;
     const task2 = openPdfTask(repaired.bytes);
     try {
       const doc2 = await task2.promise;
       return { task: task2, doc: doc2, repaired: true };
-    } catch {
-      void task2.destroy();
+    } catch (secondError) {
+      console.warn("[pdf] 修復版載入失敗", secondError);
+      destroyTask(task2);
       throw firstError;
     }
   }
   if (await probeDocument(doc)) return { task, doc, repaired: false };
-  const repaired = repairPdf(bytes);
+  const repaired = tryRepair(bytes);
   if (repaired) {
     const task2 = openPdfTask(repaired.bytes);
     try {
       const doc2 = await task2.promise;
       if (await probeDocument(doc2)) {
-        void task.destroy();
+        destroyTask(task);
         return { task: task2, doc: doc2, repaired: true };
       }
-      void task2.destroy();
-    } catch {
-      void task2.destroy();
+      destroyTask(task2);
+    } catch (secondError) {
+      console.warn("[pdf] 修復版載入失敗", secondError);
+      destroyTask(task2);
     }
   }
   return { task, doc, repaired: false };
@@ -132,6 +148,7 @@ export class PdfViewer {
   private observer: IntersectionObserver | null = null;
   private scrollHandler: (() => void) | null = null;
   private renderToken = 0;
+  private loadToken = 0;
   private repaired = false;
   private damagedPages = 0;
 
@@ -181,17 +198,31 @@ export class PdfViewer {
     return this.damagedPages;
   }
 
-  async load(bytes: Uint8Array): Promise<void> {
+  /** 回傳 false 表示載入途中被較新的 load／destroy 取代 */
+  async load(bytes: Uint8Array): Promise<boolean> {
     this.destroy();
-    const { task, doc, repaired } = await openPdfDocument(bytes);
-    this.loadingTask = task;
-    this.doc = doc;
-    this.repaired = repaired;
+    const token = this.loadToken;
+    let opened: Awaited<ReturnType<typeof openPdfDocument>>;
+    try {
+      opened = await openPdfDocument(bytes);
+    } catch (e) {
+      if (token !== this.loadToken) return false;
+      throw e;
+    }
+    const { task, doc, repaired } = opened;
+    if (token !== this.loadToken) {
+      destroyTask(task);
+      return false;
+    }
 
     const baseSizes: { w: number; h: number }[] = [];
     const missingSet = new Set<number>();
     let lastSize = { w: 595.28, h: 841.89 };
     for (let i = 1; i <= doc.numPages; i++) {
+      if (token !== this.loadToken) {
+        destroyTask(task);
+        return false;
+      }
       try {
         const page = await doc.getPage(i);
         const vp = page.getViewport({ scale: 1 });
@@ -201,7 +232,15 @@ export class PdfViewer {
       }
       baseSizes.push(lastSize);
     }
+    if (token !== this.loadToken) {
+      destroyTask(task);
+      return false;
+    }
 
+    this.loadingTask = task;
+    this.doc = doc;
+    this.repaired = repaired;
+    this.scale = 0;
     this.slots = [];
     const frag = document.createDocumentFragment();
     baseSizes.forEach((size, idx) => {
@@ -234,10 +273,10 @@ export class PdfViewer {
     this.current = 1;
     this.cb.onTotal?.(doc.numPages);
 
-    this.scale = 0;
     this.fitWidth();
     this.setMode(this.mode);
     this.cb.onPageChange?.(1);
+    return true;
   }
 
   setMode(mode: PdfMode): void {
@@ -660,6 +699,7 @@ export class PdfViewer {
   }
 
   destroy(): void {
+    this.loadToken++;
     this.observer?.disconnect();
     this.observer = null;
     if (this.scrollHandler) {
@@ -677,11 +717,10 @@ export class PdfViewer {
       void this.doc.cleanup();
       this.doc = null;
     }
-    if (this.loadingTask) {
-      void this.loadingTask.destroy();
-      this.loadingTask = null;
-    }
+    destroyTask(this.loadingTask);
+    this.loadingTask = null;
     this.current = 1;
+    this.scale = 0;
     this.repaired = false;
     this.damagedPages = 0;
   }
@@ -731,7 +770,11 @@ export async function renderPdfToImages(bytes: Uint8Array): Promise<string[]> {
       }
     }
   } finally {
-    await task.destroy();
+    try {
+      await task.destroy();
+    } catch {
+      // 清理失敗不影響已產生的列印圖片
+    }
   }
   return out;
 }

@@ -686,7 +686,8 @@ async function openPdf(file: {
         },
       });
     }
-    await viewer.load(file.bytes);
+    const loaded = await viewer.load(file.bytes);
+    if (!loaded) return;
     autoFit = true;
     lastPdfWidth = pdfView.clientWidth;
     viewer.setMode("scroll");
@@ -3198,9 +3199,13 @@ async function buildPrintBody(): Promise<string | null> {
   if (kind === "pdf") {
     if (!pdfBytes) return null;
     const pages = await renderPdfToImages(pdfBytes);
-    return pages
-      .map((src, i) => `<img class="pdf-page" src="${src}" alt="第 ${i + 1} 頁" />`)
-      .join('<div class="page-break"></div>');
+    const parts: string[] = [];
+    for (let i = 0; i < pages.length; i++) {
+      parts.push(`<img class="pdf-page" src="${pages[i]}" alt="第 ${i + 1} 頁" />`);
+      // 立刻放掉 data URL，避免大檔同時保留整份頁面陣列與 HTML 兩份記憶體
+      pages[i] = "";
+    }
+    return parts.join('<div class="page-break"></div>');
   }
   if (kind === "epub") {
     if (!epubBytes || !epubMeta) return null;

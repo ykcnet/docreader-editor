@@ -22,6 +22,11 @@ interface PdfObject {
 const isPagesDict = (dict: string): boolean => /\/Type\s*\/Pages\b/.test(dict);
 const isPageDict = (dict: string): boolean => /\/Type\s*\/Page\b(?!s)/.test(dict);
 
+// 損壞修復只在載入失敗時啟動；過大的檔案或異常物件號直接放棄，避免記憶體爆掉
+const MAX_REPAIR_BYTES = 200 * 1024 * 1024;
+const MAX_OBJECT_NUMBER = 100000;
+const SCAN_HEAD_BYTES = 65536;
+
 function isPdfSpace(code: number): boolean {
   return code === 0 || code === 9 || code === 10 || code === 12 || code === 13 || code === 32;
 }
@@ -42,8 +47,8 @@ function scanObjects(s: string): PdfObject[] {
     }
     const num = Number(m[1]);
     const start = idx + m[0].length;
-    // 字典通常很短；先看前 32 KB 是否有 stream / endobj，避免對大檔反覆切片
-    const head = s.slice(start, Math.min(s.length, start + 32768));
+    // 字典通常很短；先看前 64 KB 是否有 stream / endobj，避免對大檔反覆切片
+    const head = s.slice(start, Math.min(s.length, start + SCAN_HEAD_BYTES));
     const sm = /\bstream(?:\r\n|\n|\r)/.exec(head);
     const eoRel = head.indexOf("endobj");
     let dict: string;
@@ -51,11 +56,15 @@ function scanObjects(s: string): PdfObject[] {
     if (sm && (eoRel < 0 || sm.index < eoRel)) {
       dict = s.slice(start, start + sm.index);
       const afterStream = start + sm.index + sm[0].length;
-      let es = s.indexOf("endstream", afterStream);
-      if (es < 0) es = s.length;
-      let eo = s.indexOf("endobj", es);
-      if (eo < 0) eo = s.length;
-      endPos = eo + 6;
+      const es = s.indexOf("endstream", afterStream);
+      if (es < 0) {
+        // 截斷的 stream：只跳過這一個物件標頭，後面若有其他物件仍可掃到
+        out.push({ num, pos: idx + m[0].indexOf(m[1]), dict });
+        pos = start;
+        continue;
+      }
+      const eo = s.indexOf("endobj", es);
+      endPos = eo >= 0 ? eo + 6 : s.length;
     } else {
       const eo = eoRel >= 0 ? start + eoRel : s.indexOf("endobj", start);
       dict = s.slice(start, eo >= 0 ? eo : Math.min(s.length, start + 512));
@@ -124,9 +133,14 @@ function concatBytes(parts: Uint8Array[]): Uint8Array {
 }
 
 export function repairPdf(bytes: Uint8Array): PdfRepairResult | null {
+  if (bytes.length < 16 || bytes.length > MAX_REPAIR_BYTES) return null;
   const s = new TextDecoder("latin1").decode(bytes);
   const occ = scanObjects(s);
   if (!occ.length) return null;
+
+  let maxNum = 0;
+  for (const o of occ) if (o.num > maxNum) maxNum = o.num;
+  if (maxNum <= 0 || maxNum >= MAX_OBJECT_NUMBER) return null;
 
   const xref = parseXref(s);
   const byNum = new Map<number, PdfObject[]>();
@@ -226,7 +240,6 @@ export function repairPdf(bytes: Uint8Array): PdfRepairResult | null {
   if (!pages.length) return null;
 
   // 附加新的 Catalog / 頁樹 / xref（原檔案位元組保留，偏移不變）
-  const maxNum = Math.max(...chosen.keys());
   const catNum = maxNum + 1;
   const pagesNum = maxNum + 2;
   const size = pagesNum + 1;
@@ -234,8 +247,12 @@ export function repairPdf(bytes: Uint8Array): PdfRepairResult | null {
   const parts: Uint8Array[] = [bytes];
   let offset = bytes.length;
   const addObject = (num: number, body: string): number => {
-    const chunk = enc.encode(`\r\n${num} 0 obj\r\n${body}\r\nendobj\r\n`);
+    const lead = enc.encode("\r\n");
+    parts.push(lead);
+    offset += lead.length;
+    // xref 偏移要指向物件號本身，不是前面的換行
     const at = offset;
+    const chunk = enc.encode(`${num} 0 obj\r\n${body}\r\nendobj\r\n`);
     parts.push(chunk);
     offset += chunk.length;
     return at;
@@ -253,10 +270,11 @@ export function repairPdf(bytes: Uint8Array): PdfRepairResult | null {
   offsets.set(pagesNum, pagesOffset);
 
   const xrefPos = offset;
-  const lines: string[] = ["xref", `0 ${size}`, "0000000000 65535 f "];
+  // 標準 xref 每筆固定 20 bytes：18 字元 + CRLF（不可多一個空白）
+  const lines: string[] = ["xref", `0 ${size}`, "0000000000 65535 f"];
   for (let n = 1; n < size; n++) {
     const at = offsets.get(n);
-    lines.push(at === undefined ? "0000000000 65535 f " : `${String(at).padStart(10, "0")} 00000 n `);
+    lines.push(at === undefined ? "0000000000 65535 f" : `${String(at).padStart(10, "0")} 00000 n`);
   }
   lines.push(
     "trailer",
@@ -264,8 +282,7 @@ export function repairPdf(bytes: Uint8Array): PdfRepairResult | null {
     "startxref",
     String(xrefPos),
     "%%EOF",
-    "",
   );
-  parts.push(enc.encode(lines.join("\r\n")));
+  parts.push(enc.encode(`${lines.join("\r\n")}\r\n`));
   return { bytes: concatBytes(parts), recoveredPages: pages.length };
 }
