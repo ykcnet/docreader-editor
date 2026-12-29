@@ -3,8 +3,8 @@
 - 更新日期：2026-12-29
 - 專案根目錄：`M:\dev\projects\DocReader-Editor`
 - 遠端：`https://github.com/ykcnet/docreader-editor`（公開，分支 `main`）
-- 版本：`0.1.21`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.21`）
-- 最新 commit：`f1a2094`（工作區乾淨）
+- 版本：`0.1.22`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.22`）
+- 最新 commit：`485a9f3`（工作區乾淨）
 - 進度摘要：PDF 標註（錨定／匯入／改色／批次）、Markdown 四種檢視、
   ODS 重複列欄編輯、舊版 `.doc` 唯讀、新檔（TXT／MD）＋自動存檔＋關閉、
   Android「開啟方式／分享」、DOCX／ODT／PPTX 內嵌圖片顯示、
@@ -12,6 +12,9 @@
   列印（印表機清單＋全格式列印）、墨水屏護眼模式、亮度調整、
   updater 多次發版與雙平台提示、Android 正式簽章金鑰、
   PDF 掃描圖 WASM 解碼、損壞 PDF 自動修復與「此頁無法顯示」浮水印
+- 0.1.22 已發版：Windows 8.40 MB、APK 20.68 MB，均已安裝；PDF 工具列自適應
+  （分頁導覽／縮放／標註／搜尋群組、寬螢幕單列或搜尋自動換列、≤1023px
+  標註收進「標註 ▾」下拉面板、≤520px 按鈕縮小與「適寬」短標籤）
 - 0.1.21 已發版：Windows 8.40 MB、APK 20.68 MB，均已安裝；EPUB 電子書全屏閱讀
   （系統全螢幕、上方工具列收起／點上緣或下滑叫回、底部浮動回首頁／第一章／
   上一頁／下一頁／退出、跨章翻頁；Windows 實測，Android 已安裝待解鎖補測）
@@ -155,6 +158,8 @@
 | 0.1.21 工具列叫回 | 點上緣或下滑顯示工具列，4.5 秒自動收起；Esc／退出恢復原視窗 1100×760 | `win-epub-0121-toolbar.png` |
 | 0.1.21 操作鍵 | 捲動模式上下捲動、章末接下一章、章首回首接上一章、第一章、回首頁（退出全屏並開書櫃，書櫃 3 本） | Windows CDP 實測 |
 | 0.1.21 安裝 | Windows `FileVersion=0.1.21`；APK `versionName=0.1.21`（Android 實機鎖屏，全屏 UI 待解鎖補測） | — |
+| 0.1.22 PDF 工具列自適應 | 1100px 兩列（控制＋搜尋）、900px 單列 46px、700px 兩列、390px 兩列 77px；390px「標註 ▾」面板 363×48 單列且留 8px 邊界；點按鈕／面板外會關閉 | `win-pdfctl-0122-1100.png`、`win-pdfctl-0122-900.png`、`win-pdfctl-0122-390.png`、`win-pdfctl-0122-390-annot.png` |
+| 0.1.22 安裝 | Windows `FileVersion=0.1.22`；APK `versionName=0.1.22` | — |
 
 ## [限制] 已知問題
 
@@ -178,6 +183,16 @@
 - DOCX / ODT / PPTX：只改文字，不動版面；段落內局部樣式會被統一；圖片唯讀、不隨文字移動
 - ODP：仍只顯示文字，尚未支援圖片
 - PDF：搜尋不支援跨 text span 的長字串高亮
+- PDF 工具列（0.1.22）：`index.html` 把控制項分成 `.pdf-group.pdf-nav`（連續／單頁、
+  上下頁、頁碼）、`.pdf-group.pdf-zoom`（縮放、適合寬度）、`#pdf-annot`
+  （標註工具）與 `.pdf-search`；`.pdf-controls` 用 flex-wrap + `.spacer: flex:1 1 0`
+  自動排列，搜尋 `flex:1 1 220px` 空間夠時同列、不夠時自動整列換行。
+  `≤1023px`：`.pdf-annot-tools` 預設 display none，`#pdf-annot-toggle`（標註 ▾）
+  切換 `.pdf-annot.open`；面板絕對定位在 `.pdf-controls` 右側 12px（≤520px 為 8px）
+  下方，點面板內按鈕、面板外 pointerdown 或離開 PDF 會 `closePdfAnnotMenu()`。
+  `≤520px`：按鈕 padding/min-height/font-size 縮小、頁碼輸入 38px、
+  `#pdf-zoom-fit` 用 `.label-wide/.label-short` 切換「適合寬度／適寬」、
+  `.annot-tools` gap 4px 讓面板維持單列。`.search-count:empty { display:none }`。
 - PDF 損壞修復（0.1.19）：
   - `pdf.js` 6.5 的 CCITT／JBIG2 掃描圖由 WASM 解碼；`core/vite.config.ts`
     把 `pdfjs-dist/wasm` 輸出到 `dist/pdfjs-wasm/`（dev 直接讀 node_modules），
