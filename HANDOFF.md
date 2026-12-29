@@ -3,8 +3,8 @@
 - 更新日期：2026-12-29
 - 專案根目錄：`M:\dev\projects\DocReader-Editor`
 - 遠端：`https://github.com/ykcnet/docreader-editor`（公開，分支 `main`）
-- 版本：`0.1.19`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.19`）
-- 最新 commit：`abbd952`（工作區乾淨）
+- 版本：`0.1.20`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.20`）
+- 最新 commit：`2b0d997`（工作區乾淨）
 - 進度摘要：PDF 標註（錨定／匯入／改色／批次）、Markdown 四種檢視、
   ODS 重複列欄編輯、舊版 `.doc` 唯讀、新檔（TXT／MD）＋自動存檔＋關閉、
   Android「開啟方式／分享」、DOCX／ODT／PPTX 內嵌圖片顯示、
@@ -12,6 +12,9 @@
   列印（印表機清單＋全格式列印）、墨水屏護眼模式、亮度調整、
   updater 多次發版與雙平台提示、Android 正式簽章金鑰、
   PDF 掃描圖 WASM 解碼、損壞 PDF 自動修復與「此頁無法顯示」浮水印
+- 0.1.20 已發版：Windows 8.37 MB、APK 20.65 MB，均已安裝；PDF 修復穩健度
+  （檔案／物件號上限、截斷 stream 容錯、標準 20-byte xref、load 並發序號、
+  列印記憶體、清理錯誤與 vite 資源路由防護）
 - 0.1.19 已發版：Windows 8.37 MB、APK 20.65 MB，均已安裝；修正掃描型 PDF
   （CCITT／JBIG2）頁面圖片空白（補 pdf.js WASM 解碼檔＋`wasmUrl`）、
   損壞頁以浮水印「此頁無法顯示」標示、損壞 PDF 自動掃描重建 xref／頁樹
@@ -143,6 +146,8 @@
 | 0.1.19 損壞 PDF 實測（Windows） | 第三集 354 頁、畫譜 360 頁（41 頁浮水印）、最後一冊 14 頁、第1集 444 頁、第2集 268 頁，皆可開啟並見掃描內容 | Node pdf.js 測試＋Windows App |
 | 0.1.19 損壞 PDF（Android） | 最後一冊修復後 14 頁可見掃描內容；第1集 50 MB 修復後 444 頁、首頁掃描影像正常 | `and-pdf-0119-repaired.png`、`and-pdf-0119-vol1.png` |
 | 0.1.19 安裝 | Windows 靜默安裝後 `FileVersion=0.1.19`；APK `versionName=0.1.19` | — |
+| 0.1.20 修復回歸 | 五本損壞 PDF 仍為 354／327／14／444／268 頁、getPage 0 失敗；20-byte xref 偏移逐筆驗證通過；空檔／非 PDF／超大物件號回 null、截斷 stream 仍能掃到後續頁 | Node 測試 |
+| 0.1.20 安裝 | Windows `FileVersion=0.1.20`、開啟第2集修復檔 268 頁；APK `versionName=0.1.20`（0.1.20 實機鎖屏未重截畫面；0.1.19 已實機驗證修復 PDF） | Windows App CDP |
 
 ## [限制] 已知問題
 
@@ -183,9 +188,13 @@
   - 實測 `E:\下載書\芥子園畫譜` 五本本身皆損壞：第三集 354/360、
     畫譜 327/360（41 頁浮水印）、第1集 444、第2集 268/294、
     最後一冊僅 14/95（原檔缺大部分物件，需重新下載原檔）。
-  - 尚未處理的穩健度（0.1.20 候選）：`Math.max(...keys())` 改迴圈、
-    超大物件號上限、`load()` 並發 token、xref 20-byte 標準格式、
-    `renderPdfToImages` 大量頁面記憶體。
+  - 0.1.20 穩健度：修復超過 200 MB 或物件號 ≥ 100000 直接放棄；截斷 stream
+    只跳過該物件標頭；xref 嚴格每筆 20 bytes 且偏移指向物件號開頭；`load()`
+    用 `loadToken` 防止連續開檔競態（回傳 boolean，被取代時 false）；
+    `renderPdfToImages` 用完每頁 data URL 即釋放；task.destroy 錯誤吞掉；
+    vite 路由對畸形 URI 與缺少 wasm 目錄有防護。
+  - 頁序規則仍是「頁樹第一頁＋其餘依物件號排序」；一般非掃描 PDF 若需要修復，
+    頁序可能與原書不同（目前只在結構損壞時才走修復）。
 - EPUB：無 DRM 的 EPUB 2／3（nav 或 NCX 目錄）；不支援 DRM、固定版面 EPUB、
   外部樣式；只保留基本排版（圖片、標題、清單、表格、引用）。
   - 封面來源：`properties="cover-image"` → `<meta name="cover">` → 檔名含 cover 的圖片。
@@ -303,10 +312,10 @@
 
 ## [待決] 下一步
 
-1. **PDF 修復穩健度**（0.1.20 候選，見限制段）：並補 Android 實機開啟損壞 PDF 的驗證
-2. **列印行為說明**：Windows 系統對話框無法預選非預設印表機（WebView2 限制，
+1. **列印行為說明**：Windows 系統對話框無法預選非預設印表機（WebView2 限制，
    已標示「預設印表機」；要選特定印表機請直接點清單中的印表機）；Android 偵測
    到的印表機仍由系統列印視窗選擇
+2. **Android 實機補測**：0.1.20 已安裝但裝置鎖屏未重測 UI；解鎖後可開一次損壞 PDF 確認（0.1.19 已驗證最後一冊、第1集）
 3. **Windows Authenticode 憑證**（選配；使用者已表示暫時不做）
 4. **發版流程**：三個版本號 → Android 用 `pnpm android:release`
    （`tools\build-android.ps1`，自動 patch manifest／MainActivity 還原／簽章）→
