@@ -3,8 +3,8 @@
 - 更新日期：2026-12-29
 - 專案根目錄：`M:\dev\projects\DocReader-Editor`
 - 遠端：`https://github.com/ykcnet/docreader-editor`（公開，分支 `main`）
-- 版本：`0.1.23`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.23`）
-- 最新 commit：`2380578`（工作區乾淨）
+- 版本：`0.1.24`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.24`）
+- 最新 commit：`e702340`（工作區乾淨）
 - 進度摘要：PDF 標註（錨定／匯入／改色／批次）、Markdown 四種檢視、
   ODS 重複列欄編輯、舊版 `.doc` 唯讀、新檔（TXT／MD）＋自動存檔＋關閉、
   Android「開啟方式／分享」、DOCX／ODT／PPTX 內嵌圖片顯示、
@@ -12,6 +12,9 @@
   列印（印表機清單＋全格式列印）、墨水屏護眼模式、亮度調整、
   updater 多次發版與雙平台提示、Android 正式簽章金鑰、
   PDF 掃描圖 WASM 解碼、損壞 PDF 自動修復與「此頁無法顯示」浮水印
+- 0.1.24 已發版：Windows 8.42 MB、APK 20.70 MB，均已安裝；列印預覽
+  （雙欄對話框、實際紙張分頁縮圖與頁碼、預估總頁數與單／雙面張數統計、
+  切換紙張／方向／黑白即時更新；TXT 160 行預估 7 頁＝實際輸出 7 頁）
 - 0.1.23 已發版：Windows 8.41 MB、APK 20.69 MB，均已安裝；列印設定
   （份數 1–99、頁面範圍、A4／Letter、直式／橫式、單面／雙面長邊、彩色／黑白；
   Windows 直接送印套用，系統列印對話框／Android 停用並提示由系統視窗設定）
@@ -166,6 +169,9 @@
 | 0.1.23 列印設定 | Windows 對話框顯示六項設定；切系統列印對話框／Android／瀏覽器時自動停用並提示；份數 0、範圍 3-1、PDF 範圍 1-5 都被驗證擋下 | `win-print-0123-modal.png` |
 | 0.1.23 直接列印實測 | Microsoft Print to PDF：份數 2、頁面範圍 1、A4、橫式、黑白 → 輸出 2 頁 A4 橫式（841.9×595.3 pt） | `win-print-0123-output.pdf` |
 | 0.1.23 安裝 | Windows `FileVersion=0.1.23`；APK `versionName=0.1.23` | — |
+| 0.1.24 列印預覽 | 3 頁 PDF 顯示 3 張縮圖（A4 直式／Letter 橫式皆 3 頁）；摘要「預估共 3 頁 · 本次 3 頁 × 1 份＝單面 3 張紙」；自訂 1-2、2 份、雙面→「雙面約 2 張紙」；黑白套用灰階預覽 | `win-print-0124-preview.png` |
+| 0.1.24 分頁準確度 | 160 行 TXT 預估 7 頁；實際 Microsoft Print to PDF 輸出 7 頁 | `win-print-0124-preview-text.png` |
+| 0.1.24 安裝 | Windows `FileVersion=0.1.24`；APK `versionName=0.1.24` | — |
 
 ## [限制] 已知問題
 
@@ -287,6 +293,17 @@
     否則停用並提示「份數／頁面範圍等請在系統列印視窗設定」（點不同印表機選項會即時更新）。
     `readPrintSettings()` 驗證份數、頁碼格式（1–99、1-3,5），PDF 另檢查不可超過總頁數。
     參數以 `settings` 傳給 `plugin:saf-document|print_html`（Android 傳 null）。
+  - 0.1.24 列印預覽：`#print-modal` 改雙欄 `.print-layout`，右欄 `#print-preview`
+    以 CSS 多欄模擬紙張分頁（A4 210×297mm／Letter 215.9×279.4mm、margin 14mm、
+    頁距 4mm），每欄＝一頁並疊白色頁框與 `.print-preview-page-num`；量測
+    `probe.scrollWidth` 推算總頁數（`printPreviewPages`），縮放後置入
+    `.print-preview-scaler`。`getPrintBody()` 快取 `buildPrintBody()` 結果避免
+    開預覽與列印重複算圖；`printCss(paper, orientation)` 動態產生 `@page`。
+    摘要 `updatePrintPreviewSummary()` 顯示總頁數與「單面／雙面約 N 張紙」；
+    切紙張／方向 120ms debounce 重建，黑白加 `.mono` 灰階，份數／範圍／雙面
+    即時更新摘要；範圍驗證改用 `printPreviewPages`。PDF 頁面圖加
+    `max-height:100%; object-fit:contain` 以免橫式被切成多頁。
+    實測 PDF 3 頁與 160 行 TXT 7 頁皆與實際輸出相符。
   - Rust `PrintSettings`（`rename_all = "camelCase"`）在 Windows 套到
     `ICoreWebView2PrintSettings2`：`SetCopies`、`SetPageRanges`（空字串略過）、
     `SetColorMode`（monochrome→GRAYSCALE/color→COLOR）、`SetDuplex`（simplex→ONE_SIDED、
