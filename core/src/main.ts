@@ -3322,7 +3322,6 @@ interface PrintSettingsData {
 }
 
 const PRINT_CSS = `
-@page { size: A4; margin: 14mm; }
 .print-doc {
   font-family: "Microsoft JhengHei", "Noto Sans TC", "PingFang TC", sans-serif;
   color: #111;
@@ -3344,7 +3343,7 @@ const PRINT_CSS = `
 }
 .print-doc code { font-family: "Consolas", "Noto Sans Mono", monospace; font-size: 0.95em; }
 .print-doc img { max-width: 100%; height: auto; display: block; margin: 6px 0; }
-.print-doc img.pdf-page { width: 100%; margin: 0; }
+.print-doc img.pdf-page { width: 100%; height: auto; max-height: 100%; object-fit: contain; margin: 0 auto; }
 .print-doc .page-break { break-after: page; page-break-after: always; height: 0; }
 .print-doc .sheet-title, .print-doc .slide-title { font-weight: 700; font-size: 13pt; margin: 12px 0 4px; }
 .print-doc table { border-collapse: collapse; width: 100%; font-size: 9pt; margin-bottom: 10px; }
@@ -3355,6 +3354,12 @@ const PRINT_CSS = `
 .print-doc .markdown-body blockquote { margin: 6px 0; padding-left: 10px; border-left: 3px solid #bbb; color: #444; }
 .print-doc .markdown-body ul, .print-doc .markdown-body ol { margin: 0.35em 0; padding-left: 1.6em; }
 `;
+
+function printCss(paperSize: string, orientation: string): string {
+  const size = paperSize === "Letter" ? "Letter" : "A4";
+  const orient = orientation === "landscape" ? "landscape" : "portrait";
+  return `@page { size: ${size} ${orient}; margin: 14mm; }\n${PRINT_CSS}`;
+}
 
 type PrintPlatform = "windows" | "android" | "browser";
 let printPlatform: PrintPlatform = "browser";
@@ -3405,6 +3410,247 @@ function syncPrintSettingsUi(): void {
     : "份數／頁面範圍等請在系統列印視窗設定";
 }
 
+interface ParsedPageRanges {
+  normalized: string;
+  intervals: [number, number][];
+  maxPage: number;
+}
+
+function parsePageRanges(raw: string): ParsedPageRanges | null {
+  const text = raw.trim();
+  if (!text) return null;
+  const parts = text
+    .split(/[,，]/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (!parts.length) return null;
+  const intervals: [number, number][] = [];
+  const normalized: string[] = [];
+  let maxPage = 0;
+  for (const part of parts) {
+    const m = /^(\d+)\s*(?:[-–~]\s*(\d+))?$/.exec(part);
+    if (!m) return null;
+    const start = Number(m[1]);
+    const end = m[2] ? Number(m[2]) : start;
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 1 || end < start) {
+      return null;
+    }
+    intervals.push([start, end]);
+    normalized.push(m[2] ? `${start}-${end}` : String(start));
+    if (end > maxPage) maxPage = end;
+  }
+  return { normalized: normalized.join(","), intervals, maxPage };
+}
+
+function countSelectedPages(parsed: ParsedPageRanges, total: number): number {
+  const clipped = parsed.intervals
+    .map(([a, b]) => [a, Math.min(b, total)] as [number, number])
+    .filter(([a, b]) => a <= b)
+    .sort((a, b) => a[0] - b[0]);
+  let count = 0;
+  let curStart = -1;
+  let curEnd = -1;
+  for (const [a, b] of clipped) {
+    if (a > curEnd + 1) {
+      if (curEnd >= curStart && curEnd >= 0) count += curEnd - curStart + 1;
+      curStart = a;
+      curEnd = b;
+    } else if (b > curEnd) {
+      curEnd = b;
+    }
+  }
+  if (curEnd >= curStart && curEnd >= 0) count += curEnd - curStart + 1;
+  return count;
+}
+
+let printBodyCache: string | null = null;
+let printBodyPromise: Promise<string | null> | null = null;
+let printBodyGeneration = 0;
+let printPreviewPages = 0;
+let printPreviewToken = 0;
+let printPreviewTimer: number | undefined;
+
+function clearPrintBodyCache(): void {
+  printBodyGeneration++;
+  printBodyCache = null;
+  printBodyPromise = null;
+}
+
+async function getPrintBody(): Promise<string | null> {
+  if (printBodyCache !== null) return printBodyCache;
+  if (!printBodyPromise) {
+    const gen = printBodyGeneration;
+    printBodyPromise = buildPrintBody()
+      .then((body) => {
+        if (gen === printBodyGeneration) printBodyCache = body;
+        return body;
+      })
+      .finally(() => {
+        if (gen === printBodyGeneration) printBodyPromise = null;
+      });
+  }
+  return printBodyPromise;
+}
+
+const PRINT_PAPER_MM: Record<string, [number, number]> = {
+  A4: [210, 297],
+  Letter: [215.9, 279.4],
+};
+const PRINT_MARGIN_MM = 14;
+const PRINT_PAGE_GAP_MM = 4;
+const MM_TO_PX = 96 / 25.4;
+
+function updatePrintPreviewSummary(): void {
+  const summary = $("print-preview-summary");
+  if (!printPreviewPages) return;
+  const total = printPreviewPages;
+  let selected = total;
+  if (printRangeMode.value === "custom") {
+    const parsed = parsePageRanges(printRange.value);
+    if (!parsed) {
+      summary.textContent = `預估共 ${total} 頁 · 頁面範圍格式錯誤`;
+      return;
+    }
+    if (parsed.maxPage > total) {
+      summary.textContent = `預估共 ${total} 頁 · 頁碼超出範圍`;
+      return;
+    }
+    selected = countSelectedPages(parsed, total);
+  }
+  const copiesRaw = printCopies.value.trim();
+  const copies = /^\d+$/.test(copiesRaw) ? Number(copiesRaw) : NaN;
+  if (!Number.isInteger(copies) || copies < 1 || copies > 99) {
+    summary.textContent = `預估共 ${total} 頁 · 份數需為 1–99`;
+    return;
+  }
+  const duplex = printDuplex.value === "duplexLong";
+  const sheets = (duplex ? Math.ceil(selected / 2) : selected) * copies;
+  const faces = `本次 ${selected} 頁 × ${copies} 份＝${duplex ? `雙面約 ${sheets} 張紙` : `單面 ${sheets} 張紙`}`;
+  summary.textContent = `預估共 ${total} 頁 · ${faces}`;
+}
+
+function schedulePrintPreviewRender(): void {
+  if ($("print-modal").hidden) return;
+  if (printPreviewTimer !== undefined) window.clearTimeout(printPreviewTimer);
+  printPreviewTimer = window.setTimeout(() => {
+    printPreviewTimer = undefined;
+    void renderPrintPreview();
+  }, 120);
+}
+
+async function renderPrintPreview(): Promise<void> {
+  const token = ++printPreviewToken;
+  const preview = $("print-preview");
+  const summary = $("print-preview-summary");
+  printPreviewPages = 0;
+  summary.textContent = "正在準備預覽…";
+  preview.replaceChildren();
+  let body: string | null;
+  try {
+    body = await getPrintBody();
+  } catch (e) {
+    if (token === printPreviewToken) summary.textContent = `預覽失敗：${String(e)}`;
+    return;
+  }
+  if (token !== printPreviewToken) return;
+  if (body === null) {
+    summary.textContent = "沒有可預覽的內容";
+    preview.innerHTML = '<div class="print-preview-empty">沒有可預覽的內容</div>';
+    return;
+  }
+  await buildPrintPreview(body, token);
+}
+
+async function buildPrintPreview(body: string, token: number): Promise<void> {
+  const preview = $("print-preview");
+  const paper = printPaper.value;
+  const orientation = printOrientation.value;
+  const dims = PRINT_PAPER_MM[paper] ?? PRINT_PAPER_MM.A4;
+  const landscape = orientation === "landscape";
+  const pageW = (landscape ? dims[1] : dims[0]) * MM_TO_PX;
+  const pageH = (landscape ? dims[0] : dims[1]) * MM_TO_PX;
+  const marginPx = PRINT_MARGIN_MM * MM_TO_PX;
+  const gapPx = PRINT_PAGE_GAP_MM * MM_TO_PX;
+  const contentW = pageW - marginPx * 2;
+  const contentH = pageH - marginPx * 2;
+  const colGap = marginPx * 2 + gapPx;
+
+  const style = document.createElement("style");
+  style.textContent = printCss(paper, orientation);
+
+  const flow = document.createElement("div");
+  flow.className = "print-doc print-preview-flow";
+  flow.innerHTML = body;
+  flow.style.width = `${contentW}px`;
+  flow.style.height = `${contentH}px`;
+  flow.style.columnWidth = `${contentW}px`;
+  flow.style.columnGap = `${colGap}px`;
+  flow.style.columnFill = "auto";
+  flow.style.marginLeft = `${marginPx}px`;
+  flow.style.marginTop = `${marginPx}px`;
+
+  const probe = document.createElement("div");
+  probe.style.position = "absolute";
+  probe.style.left = "-99999px";
+  probe.style.top = "0";
+  probe.style.width = `${pageW}px`;
+  probe.style.height = `${pageH}px`;
+  probe.style.overflow = "auto";
+  probe.style.visibility = "hidden";
+  probe.append(flow);
+  preview.append(style, probe);
+
+  try {
+    const imgs = Array.from(flow.querySelectorAll("img"));
+    await Promise.all(imgs.map((img) => img.decode().catch(() => {})));
+  } catch {
+    // 圖片解碼失敗不影響分頁估算
+  }
+  if (token !== printPreviewToken) return;
+
+  // 多欄內容從 marginLeft 開始；最後一頁右側 margin 不在內容寬度內，需補回
+  const measuredW = probe.scrollWidth || flow.scrollWidth + marginPx * 2;
+  const totalPages = Math.max(1, Math.round((measuredW + marginPx + gapPx) / (pageW + gapPx)));
+  printPreviewPages = totalPages;
+
+  probe.remove();
+  const totalW = totalPages * pageW + (totalPages - 1) * gapPx;
+  const boxW = Math.max(160, preview.clientWidth - 16);
+  const boxH = Math.max(180, Math.min(420, window.innerHeight * 0.46));
+  const scale = Math.max(0.08, Math.min(1, boxW / pageW, boxH / pageH));
+
+  const scaler = document.createElement("div");
+  scaler.className = "print-preview-scaler";
+  scaler.style.width = `${Math.ceil(totalW * scale)}px`;
+  scaler.style.height = `${Math.ceil(pageH * scale)}px`;
+
+  const pages = document.createElement("div");
+  pages.className = "print-preview-pages";
+  pages.style.width = `${totalW}px`;
+  pages.style.height = `${pageH}px`;
+  pages.style.transform = `scale(${scale})`;
+
+  const frames = document.createElement("div");
+  frames.className = "print-preview-frames";
+  for (let i = 0; i < totalPages; i++) {
+    const frame = document.createElement("div");
+    frame.className = "print-preview-page";
+    frame.style.left = `${i * (pageW + gapPx)}px`;
+    frame.style.width = `${pageW}px`;
+    frame.style.height = `${pageH}px`;
+    const num = document.createElement("span");
+    num.className = "print-preview-page-num";
+    num.textContent = String(i + 1);
+    frame.append(num);
+    frames.append(frame);
+  }
+  pages.append(frames, flow);
+  scaler.append(pages);
+  preview.replaceChildren(style, scaler);
+  preview.classList.toggle("mono", printColor.value === "monochrome");
+  updatePrintPreviewSummary();
+}
+
 function readPrintSettings(): PrintSettingsData | null {
   const status = $("print-status");
   const copiesRaw = printCopies.value.trim();
@@ -3415,41 +3661,21 @@ function readPrintSettings(): PrintSettingsData | null {
   }
   let pageRanges = "";
   if (printRangeMode.value === "custom") {
-    const raw = printRange.value.trim();
-    if (!raw) {
+    if (!printRange.value.trim()) {
       status.textContent = "請輸入頁面範圍（例如 1-3,5）";
       return null;
     }
-    const parts = raw
-      .split(/[,，]/)
-      .map((part) => part.trim())
-      .filter(Boolean);
-    const out: string[] = [];
-    let maxPage = 0;
-    for (const part of parts) {
-      const m = /^(\d+)\s*(?:[-–~]\s*(\d+))?$/.exec(part);
-      if (!m) {
-        status.textContent = "頁面範圍格式錯誤（例如 1-3,5）";
-        return null;
-      }
-      const start = Number(m[1]);
-      const end = m[2] ? Number(m[2]) : start;
-      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 1 || end < start) {
-        status.textContent = "頁面範圍格式錯誤（例如 1-3,5）";
-        return null;
-      }
-      maxPage = Math.max(maxPage, end);
-      out.push(m[2] ? `${start}-${end}` : String(start));
-    }
-    if (!out.length) {
-      status.textContent = "請輸入頁面範圍（例如 1-3,5）";
+    const parsed = parsePageRanges(printRange.value);
+    if (!parsed) {
+      status.textContent = "頁面範圍格式錯誤（例如 1-3,5）";
       return null;
     }
-    if (state.kind === "pdf" && viewer && maxPage > viewer.total) {
-      status.textContent = `頁碼超出範圍（共 ${viewer.total} 頁）`;
+    const total = printPreviewPages || (state.kind === "pdf" && viewer ? viewer.total : 0);
+    if (total > 0 && parsed.maxPage > total) {
+      status.textContent = `頁碼超出範圍（共 ${total} 頁）`;
       return null;
     }
-    pageRanges = out.join(",");
+    pageRanges = parsed.normalized;
   }
   return {
     copies,
@@ -3666,13 +3892,25 @@ async function openPrintModal(): Promise<void> {
     return;
   }
   printPlatform = detectPrintPlatform();
+  clearPrintBodyCache();
   $("print-doc").textContent = state.name;
   $("print-modal").hidden = false;
+  syncPrintSettingsUi();
+  void renderPrintPreview();
   await refreshPrinters();
   syncPrintSettingsUi();
 }
 
 function closePrintModal(): void {
+  printPreviewToken++;
+  if (printPreviewTimer !== undefined) {
+    window.clearTimeout(printPreviewTimer);
+    printPreviewTimer = undefined;
+  }
+  clearPrintBodyCache();
+  printPreviewPages = 0;
+  $("print-preview").replaceChildren();
+  $("print-preview-summary").textContent = "";
   $("print-modal").hidden = true;
 }
 
@@ -3701,15 +3939,16 @@ async function runPrint(): Promise<void> {
       if (!directSettings) return;
     }
     status.textContent = "正在準備列印內容…";
-    const body = await buildPrintBody();
+    const body = await getPrintBody();
     if (body === null) {
       status.textContent = "沒有可列印的內容";
       return;
     }
     const title = state.name || "DocReader";
-    const fullHtml = `<!doctype html><html><head><meta charset="utf-8"><title>${printEscape(title)}</title><style>${PRINT_CSS}</style></head><body class="print-doc">${body}</body></html>`;
+    const css = printCss(printPaper.value, printOrientation.value);
+    const fullHtml = `<!doctype html><html><head><meta charset="utf-8"><title>${printEscape(title)}</title><style>${css}</style></head><body class="print-doc">${body}</body></html>`;
     const root = $("print-root");
-    root.innerHTML = `<style>${PRINT_CSS}</style><div class="print-doc">${body}</div>`;
+    root.innerHTML = `<style>${css}</style><div class="print-doc">${body}</div>`;
     // 等圖片解碼完，避免印出空白
     const imgs = Array.from(root.querySelectorAll("img"));
     await Promise.all(imgs.map((img) => img.decode().catch(() => {})));
@@ -3763,7 +4002,18 @@ $("btn-print").addEventListener("click", () => void openPrintModal());
 $("print-cancel").addEventListener("click", closePrintModal);
 $("print-refresh").addEventListener("click", () => void refreshPrinters());
 $("print-go").addEventListener("click", () => void runPrint());
-printRangeMode.addEventListener("change", syncPrintSettingsUi);
+printRangeMode.addEventListener("change", () => {
+  syncPrintSettingsUi();
+  updatePrintPreviewSummary();
+});
+printCopies.addEventListener("input", updatePrintPreviewSummary);
+printRange.addEventListener("input", updatePrintPreviewSummary);
+printDuplex.addEventListener("change", updatePrintPreviewSummary);
+printColor.addEventListener("change", () => {
+  $("print-preview").classList.toggle("mono", printColor.value === "monochrome");
+});
+printPaper.addEventListener("change", schedulePrintPreviewRender);
+printOrientation.addEventListener("change", schedulePrintPreviewRender);
 $("print-modal").addEventListener("click", (e) => {
   if (e.target === $("print-modal")) closePrintModal();
 });

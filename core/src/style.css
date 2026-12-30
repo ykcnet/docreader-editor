@@ -1577,9 +1577,124 @@ body.log-hidden #btn-log {
 /* ---------- 列印 ---------- */
 
 .print-card {
-  width: min(520px, calc(100vw - 32px));
-  max-height: calc(100vh - 36px);
+  width: min(920px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
   overflow-y: auto;
+}
+
+.print-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.print-left,
+.print-right {
+  min-width: 0;
+}
+
+.print-right {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.print-preview-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-bottom: 6px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.print-preview-summary {
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.print-preview {
+  background: #0e1014;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px;
+  overflow: auto;
+  min-height: 180px;
+  max-height: min(58vh, 540px);
+}
+
+.print-preview-scaler {
+  position: relative;
+}
+
+.print-preview-pages {
+  position: relative;
+  transform-origin: 0 0;
+}
+
+.print-preview-frames {
+  position: absolute;
+  inset: 0;
+}
+
+.print-preview-page {
+  position: absolute;
+  top: 0;
+  background: #fff;
+  border: 1px solid #d0d0d0;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+}
+
+.print-preview-page-num {
+  position: absolute;
+  right: 8px;
+  bottom: 6px;
+  font-size: 22px;
+  line-height: 1.2;
+  color: #666;
+  background: rgba(255, 255, 255, 0.85);
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+
+.print-preview-flow {
+  position: relative;
+  z-index: 1;
+  background: transparent !important;
+}
+
+.print-preview-flow .page-break {
+  break-after: column !important;
+}
+
+.print-preview.mono .print-preview-flow {
+  filter: grayscale(1);
+}
+
+.print-preview-empty {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 12px;
+}
+
+@media (max-width: 720px) {
+  .print-card {
+    width: min(560px, calc(100vw - 16px));
+  }
+
+  .print-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .print-preview {
+    min-height: 140px;
+    max-height: 220px;
+  }
 }
 
 .print-doc {
@@ -1674,7 +1789,7 @@ body.log-hidden #btn-log {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: 45vh;
+  max-height: 30vh;
   overflow: auto;
   margin-bottom: 12px;
 }
