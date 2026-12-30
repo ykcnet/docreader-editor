@@ -1618,13 +1618,14 @@ body.log-hidden #btn-log {
 }
 
 .print-preview {
-  background: #0e1014;
-  border: 1px solid var(--border);
+  background: #ffffff;
+  border: 1px solid #c8c8c8;
   border-radius: 8px;
   padding: 8px;
   overflow: auto;
   min-height: 180px;
   max-height: min(58vh, 540px);
+  color-scheme: light;
 }
 
 .print-preview-scaler {
@@ -1645,8 +1646,8 @@ body.log-hidden #btn-log {
   position: absolute;
   top: 0;
   background: #fff;
-  border: 1px solid #d0d0d0;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  border: 2px solid #c8c8c8;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
   overflow: hidden;
 }
 
@@ -1678,7 +1679,7 @@ body.log-hidden #btn-log {
 
 .print-preview-empty {
   font-size: 12px;
-  color: var(--muted);
+  color: #555;
   padding: 12px;
 }
 
@@ -1727,9 +1728,24 @@ body.log-hidden #btn-log {
   color: var(--text);
 }
 
+.print-settings-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .print-settings-hint {
   font-size: 11px;
   color: var(--muted);
+}
+
+.print-settings-tools button {
+  padding: 2px 7px;
+  min-height: 0;
+  font-size: 11px;
+  border-radius: 6px;
 }
 
 .print-grid {
@@ -1878,8 +1894,16 @@ body.eink > *:not(#print-root) canvas,
 body.eink > *:not(#print-root) video,
 body.eink > *:not(#print-root) .textLayer,
 body.eink > *:not(#print-root) .pdf-annot-layer,
-body.eink > *:not(#print-root) .pdf-hit {
+body.eink > *:not(#print-root) .pdf-hit,
+body.eink > *:not(#print-root) .print-preview {
   filter: invert(1);
+}
+
+/* 列印預覽已由父層 .print-preview 統一反轉，子圖片/畫布不可再反轉一次 */
+body.eink > *:not(#print-root) .print-preview img,
+body.eink > *:not(#print-root) .print-preview canvas,
+body.eink > *:not(#print-root) .print-preview video {
+  filter: none;
 }
 
 /* 損壞頁浮水印在墨水屏下不反轉：改給近白色，外層濾鏡反轉後就成了紙上的深灰浮水印 */

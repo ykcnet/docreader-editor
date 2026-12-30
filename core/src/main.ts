@@ -3406,8 +3406,111 @@ function syncPrintSettingsUi(): void {
   printColor.disabled = !apply;
   printRange.disabled = !apply || printRangeMode.value !== "custom";
   $("print-settings-hint").textContent = apply
-    ? "套用到所選印表機；頁面範圍依實際列印頁數（PDF 為頁碼）"
+    ? "套用到所選印表機；變更會記住為下次預設"
     : "份數／頁面範圍等請在系統列印視窗設定";
+}
+
+interface PrintDefaults {
+  copies: number;
+  paper: string;
+  rangeMode: "all" | "custom";
+  range: string;
+  orientation: string;
+  duplex: string;
+  color: string;
+}
+
+const PRINT_DEFAULTS_KEY = "docreader-print-defaults";
+let printDefaultsTimer: number | undefined;
+
+function factoryPrintDefaults(): PrintDefaults {
+  return {
+    copies: 1,
+    paper: "A4",
+    rangeMode: "all",
+    range: "",
+    orientation: "portrait",
+    duplex: "simplex",
+    color: "color",
+  };
+}
+
+function loadPrintDefaults(): PrintDefaults {
+  const d = factoryPrintDefaults();
+  try {
+    const raw = localStorage.getItem(PRINT_DEFAULTS_KEY);
+    if (!raw) return d;
+    const v = JSON.parse(raw) as Partial<PrintDefaults>;
+    if (typeof v.copies === "number" && Number.isInteger(v.copies) && v.copies >= 1 && v.copies <= 99) {
+      d.copies = v.copies;
+    }
+    if (v.paper === "A4" || v.paper === "Letter") d.paper = v.paper;
+    if (v.rangeMode === "all" || v.rangeMode === "custom") d.rangeMode = v.rangeMode;
+    if (typeof v.range === "string") d.range = v.range;
+    if (v.orientation === "portrait" || v.orientation === "landscape") d.orientation = v.orientation;
+    if (v.duplex === "simplex" || v.duplex === "duplexLong") d.duplex = v.duplex;
+    if (v.color === "color" || v.color === "monochrome") d.color = v.color;
+  } catch {
+    // 設定損壞時使用出廠預設
+  }
+  return d;
+}
+
+function applyPrintDefaults(d: PrintDefaults): void {
+  printCopies.value = String(d.copies);
+  printPaper.value = d.paper;
+  printRangeMode.value = d.rangeMode;
+  printRange.value = d.range;
+  printOrientation.value = d.orientation;
+  printDuplex.value = d.duplex;
+  printColor.value = d.color;
+  syncPrintSettingsUi();
+  $("print-preview").classList.toggle("mono", d.color === "monochrome");
+  updatePrintPreviewSummary();
+}
+
+function savePrintDefaults(): void {
+  const copiesRaw = printCopies.value.trim();
+  const copies = Number.parseInt(copiesRaw, 10);
+  if (!/^\d+$/.test(copiesRaw) || copies < 1 || copies > 99) return;
+  const rangeMode = printRangeMode.value === "custom" ? "custom" : "all";
+  if (rangeMode === "custom" && !parsePageRanges(printRange.value)) return;
+  const d: PrintDefaults = {
+    copies,
+    paper: printPaper.value === "Letter" ? "Letter" : "A4",
+    rangeMode,
+    range: printRange.value.trim(),
+    orientation: printOrientation.value === "landscape" ? "landscape" : "portrait",
+    duplex: printDuplex.value === "duplexLong" ? "duplexLong" : "simplex",
+    color: printColor.value === "monochrome" ? "monochrome" : "color",
+  };
+  try {
+    localStorage.setItem(PRINT_DEFAULTS_KEY, JSON.stringify(d));
+  } catch {
+    // 無法寫入時仍可在本次使用
+  }
+}
+
+function scheduleSavePrintDefaults(): void {
+  if (printDefaultsTimer !== undefined) window.clearTimeout(printDefaultsTimer);
+  printDefaultsTimer = window.setTimeout(() => {
+    printDefaultsTimer = undefined;
+    savePrintDefaults();
+  }, 250);
+}
+
+function resetPrintDefaults(): void {
+  if (printDefaultsTimer !== undefined) {
+    window.clearTimeout(printDefaultsTimer);
+    printDefaultsTimer = undefined;
+  }
+  try {
+    localStorage.removeItem(PRINT_DEFAULTS_KEY);
+  } catch {
+    // 忽略
+  }
+  applyPrintDefaults(factoryPrintDefaults());
+  schedulePrintPreviewRender();
 }
 
 interface ParsedPageRanges {
@@ -3893,6 +3996,7 @@ async function openPrintModal(): Promise<void> {
   }
   printPlatform = detectPrintPlatform();
   clearPrintBodyCache();
+  applyPrintDefaults(loadPrintDefaults());
   $("print-doc").textContent = state.name;
   $("print-modal").hidden = false;
   syncPrintSettingsUi();
@@ -4014,6 +4118,19 @@ printColor.addEventListener("change", () => {
 });
 printPaper.addEventListener("change", schedulePrintPreviewRender);
 printOrientation.addEventListener("change", schedulePrintPreviewRender);
+$("print-reset-defaults").addEventListener("click", resetPrintDefaults);
+for (const el of [
+  printCopies,
+  printPaper,
+  printRangeMode,
+  printRange,
+  printOrientation,
+  printDuplex,
+  printColor,
+]) {
+  el.addEventListener("change", scheduleSavePrintDefaults);
+  el.addEventListener("input", scheduleSavePrintDefaults);
+}
 $("print-modal").addEventListener("click", (e) => {
   if (e.target === $("print-modal")) closePrintModal();
 });
