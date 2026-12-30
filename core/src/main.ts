@@ -3312,6 +3312,15 @@ interface PrintPrinter {
   detail: string;
 }
 
+interface PrintSettingsData {
+  copies: number;
+  pageRanges: string;
+  paperSize: string;
+  orientation: string;
+  duplex: string;
+  colorMode: string;
+}
+
 const PRINT_CSS = `
 @page { size: A4; margin: 14mm; }
 .print-doc {
@@ -3366,6 +3375,90 @@ function detectPrintPlatform(): PrintPlatform {
 
 function printInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   return invoke<T>(`plugin:saf-document|${cmd}`, args);
+}
+
+const printCopies = $<HTMLInputElement>("print-copies");
+const printPaper = $<HTMLSelectElement>("print-paper");
+const printRangeMode = $<HTMLSelectElement>("print-range-mode");
+const printRange = $<HTMLInputElement>("print-range");
+const printOrientation = $<HTMLSelectElement>("print-orientation");
+const printDuplex = $<HTMLSelectElement>("print-duplex");
+const printColor = $<HTMLSelectElement>("print-color");
+
+/** 只有 Windows 直接送往清單印表機時，App 內參數才生效 */
+function printSettingsApply(): boolean {
+  return printPlatform === "windows" && printSelected !== "";
+}
+
+function syncPrintSettingsUi(): void {
+  const apply = printSettingsApply();
+  $("print-settings").classList.toggle("disabled", !apply);
+  printCopies.disabled = !apply;
+  printPaper.disabled = !apply;
+  printRangeMode.disabled = !apply;
+  printOrientation.disabled = !apply;
+  printDuplex.disabled = !apply;
+  printColor.disabled = !apply;
+  printRange.disabled = !apply || printRangeMode.value !== "custom";
+  $("print-settings-hint").textContent = apply
+    ? "套用到所選印表機；頁面範圍依實際列印頁數（PDF 為頁碼）"
+    : "份數／頁面範圍等請在系統列印視窗設定";
+}
+
+function readPrintSettings(): PrintSettingsData | null {
+  const status = $("print-status");
+  const copiesRaw = printCopies.value.trim();
+  const copies = Number.parseInt(copiesRaw, 10);
+  if (!/^\d+$/.test(copiesRaw) || copies < 1 || copies > 99) {
+    status.textContent = "份數需為 1–99 的整數";
+    return null;
+  }
+  let pageRanges = "";
+  if (printRangeMode.value === "custom") {
+    const raw = printRange.value.trim();
+    if (!raw) {
+      status.textContent = "請輸入頁面範圍（例如 1-3,5）";
+      return null;
+    }
+    const parts = raw
+      .split(/[,，]/)
+      .map((part) => part.trim())
+      .filter(Boolean);
+    const out: string[] = [];
+    let maxPage = 0;
+    for (const part of parts) {
+      const m = /^(\d+)\s*(?:[-–~]\s*(\d+))?$/.exec(part);
+      if (!m) {
+        status.textContent = "頁面範圍格式錯誤（例如 1-3,5）";
+        return null;
+      }
+      const start = Number(m[1]);
+      const end = m[2] ? Number(m[2]) : start;
+      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 1 || end < start) {
+        status.textContent = "頁面範圍格式錯誤（例如 1-3,5）";
+        return null;
+      }
+      maxPage = Math.max(maxPage, end);
+      out.push(m[2] ? `${start}-${end}` : String(start));
+    }
+    if (!out.length) {
+      status.textContent = "請輸入頁面範圍（例如 1-3,5）";
+      return null;
+    }
+    if (state.kind === "pdf" && viewer && maxPage > viewer.total) {
+      status.textContent = `頁碼超出範圍（共 ${viewer.total} 頁）`;
+      return null;
+    }
+    pageRanges = out.join(",");
+  }
+  return {
+    copies,
+    pageRanges,
+    paperSize: printPaper.value,
+    orientation: printOrientation.value,
+    duplex: printDuplex.value,
+    colorMode: printColor.value,
+  };
 }
 
 async function blobUrlToDataUrl(url: string): Promise<string> {
@@ -3492,6 +3585,7 @@ function renderPrintList(): void {
       radio.checked = printSelected === value;
       radio.addEventListener("change", () => {
         printSelected = value;
+        syncPrintSettingsUi();
       });
       label.append(radio);
     }
@@ -3516,15 +3610,17 @@ function renderPrintList(): void {
       empty.textContent = "（未偵測到區網印表機；仍可用系統列印服務或另存 PDF）";
       list.append(empty);
     }
+    syncPrintSettingsUi();
     return;
   }
 
   for (const p of printPrinters) addOption(p.name, p.name, p.detail, true);
   if (printPlatform === "windows") {
-    addOption("", "系統列印對話框（預設印表機）…", "使用系統預設印表機，可選紙張與範圍", true);
+    addOption("", "系統列印對話框（預設印表機）…", "使用系統預設印表機，設定由系統對話框處理", true);
   } else {
     addOption("", "瀏覽器列印視窗…", "", true);
   }
+  syncPrintSettingsUi();
 }
 
 async function refreshPrinters(): Promise<void> {
@@ -3535,6 +3631,7 @@ async function refreshPrinters(): Promise<void> {
     status.textContent = "將開啟瀏覽器列印視窗";
     printSelected = "";
     renderPrintList();
+    syncPrintSettingsUi();
     return;
   }
   status.textContent = "正在偵測印表機…";
@@ -3545,6 +3642,7 @@ async function refreshPrinters(): Promise<void> {
     printPrinters = [];
     status.textContent = `偵測印表機失敗：${String(e)}`;
     renderPrintList();
+    syncPrintSettingsUi();
     return;
   }
   if (printPlatform === "windows") {
@@ -3571,6 +3669,7 @@ async function openPrintModal(): Promise<void> {
   $("print-doc").textContent = state.name;
   $("print-modal").hidden = false;
   await refreshPrinters();
+  syncPrintSettingsUi();
 }
 
 function closePrintModal(): void {
@@ -3596,6 +3695,11 @@ async function runPrint(): Promise<void> {
   go.disabled = true;
   const status = $("print-status");
   try {
+    let directSettings: PrintSettingsData | null = null;
+    if (printSettingsApply()) {
+      directSettings = readPrintSettings();
+      if (!directSettings) return;
+    }
     status.textContent = "正在準備列印內容…";
     const body = await buildPrintBody();
     if (body === null) {
@@ -3618,17 +3722,27 @@ async function runPrint(): Promise<void> {
     }
 
     if (printPlatform === "android") {
-      await printInvoke("print_html", { html: fullHtml, jobName: title, printer: "" });
+      await printInvoke("print_html", {
+        html: fullHtml,
+        jobName: title,
+        printer: "",
+        settings: null,
+      });
       root.innerHTML = "";
       closePrintModal();
       log(`已開啟系統列印：${title}`, "ok");
       return;
     }
 
-    // Windows：選了印表機就直接送，選「系統列印對話框」才開對話框
+    // Windows：選了印表機就直接送（套用列印設定），選「系統列印對話框」才開對話框
     if (printSelected) {
       status.textContent = `正在送到「${printSelected}」…`;
-      await printInvoke("print_html", { html: fullHtml, jobName: title, printer: printSelected });
+      await printInvoke("print_html", {
+        html: fullHtml,
+        jobName: title,
+        printer: printSelected,
+        settings: directSettings,
+      });
       root.innerHTML = "";
       closePrintModal();
       log(`已送出列印：${title} → ${printSelected}`, "ok");
@@ -3649,6 +3763,7 @@ $("btn-print").addEventListener("click", () => void openPrintModal());
 $("print-cancel").addEventListener("click", closePrintModal);
 $("print-refresh").addEventListener("click", () => void refreshPrinters());
 $("print-go").addEventListener("click", () => void runPrint());
+printRangeMode.addEventListener("change", syncPrintSettingsUi);
 $("print-modal").addEventListener("click", (e) => {
   if (e.target === $("print-modal")) closePrintModal();
 });

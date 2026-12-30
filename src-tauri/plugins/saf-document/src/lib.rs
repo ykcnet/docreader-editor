@@ -167,6 +167,36 @@ struct PrintHtmlRequest {
     printer: String,
 }
 
+/// Windows 直接列印（WebView2 PrintAsync）的列印參數。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PrintSettings {
+    pub copies: u32,
+    /// 空字串＝全部；其餘為 WebView2 頁碼範圍格式，例如 "1-3,5"
+    pub page_ranges: String,
+    /// "A4" | "Letter"
+    pub paper_size: String,
+    /// "portrait" | "landscape"
+    pub orientation: String,
+    /// "simplex" | "duplexLong"
+    pub duplex: String,
+    /// "color" | "monochrome"
+    pub color_mode: String,
+}
+
+impl Default for PrintSettings {
+    fn default() -> Self {
+        Self {
+            copies: 1,
+            page_ranges: String::new(),
+            paper_size: "A4".into(),
+            orientation: "portrait".into(),
+            duplex: "simplex".into(),
+            color_mode: "color".into(),
+        }
+    }
+}
+
 #[derive(Debug, Deserialize)]
 struct PrinterListResponse {
     printers: Vec<PrinterInfo>,
@@ -201,7 +231,8 @@ async fn print_list_printers<R: Runtime>(
 
 /// 列印目前畫面內容。
 ///
-/// Windows：`printer` 非空時用 WebView2 直接送到該印表機；空白則開系統列印對話框。
+/// Windows：`printer` 非空時用 WebView2 直接送到該印表機（套用 `settings`）；
+/// 空白則開系統列印對話框（設定由系統對話框處理）。
 /// Android：把自包含的 `html` 交給系統列印服務（PrintManager）。
 #[tauri::command]
 async fn print_html<R: Runtime>(
@@ -209,6 +240,7 @@ async fn print_html<R: Runtime>(
     html: String,
     job_name: String,
     printer: String,
+    settings: Option<PrintSettings>,
 ) -> Result<(), String> {
     #[cfg(windows)]
     {
@@ -223,12 +255,13 @@ async fn print_html<R: Runtime>(
                 .eval("window.print()")
                 .map_err(|e| format!("開啟列印對話框失敗：{e}"))
         } else {
-            windows_print::print_to_printer(&window, &printer)
+            windows_print::print_to_printer(&window, &printer, &settings.unwrap_or_default())
         }
     }
     #[cfg(target_os = "android")]
     {
         use tauri::Manager;
+        let _ = settings;
         let handle = app.state::<SafDocumentHandle<R>>();
         let _: serde_json::Value = handle
             .0
@@ -245,14 +278,14 @@ async fn print_html<R: Runtime>(
     }
     #[cfg(not(any(windows, target_os = "android")))]
     {
-        let _ = (app, html, job_name, printer);
+        let _ = (app, html, job_name, printer, settings);
         Err("此平台尚未支援列印".into())
     }
 }
 
 #[cfg(windows)]
 mod windows_print {
-    use super::PrinterInfo;
+    use super::{PrinterInfo, PrintSettings};
     use std::sync::mpsc;
     use std::sync::Mutex;
     use std::time::Duration;
@@ -260,6 +293,9 @@ mod windows_print {
     use webview2_com::Microsoft::Web::WebView2::Win32::{
         ICoreWebView2Environment6, ICoreWebView2PrintCompletedHandler,
         ICoreWebView2PrintCompletedHandler_Impl, ICoreWebView2PrintSettings2, ICoreWebView2_16,
+        COREWEBVIEW2_PRINT_COLOR_MODE_COLOR, COREWEBVIEW2_PRINT_COLOR_MODE_GRAYSCALE,
+        COREWEBVIEW2_PRINT_DUPLEX_ONE_SIDED, COREWEBVIEW2_PRINT_DUPLEX_TWO_SIDED_LONG_EDGE,
+        COREWEBVIEW2_PRINT_ORIENTATION_LANDSCAPE, COREWEBVIEW2_PRINT_ORIENTATION_PORTRAIT,
         COREWEBVIEW2_PRINT_STATUS, COREWEBVIEW2_PRINT_STATUS_SUCCEEDED,
     };
     use windows::core::{implement, HRESULT, Interface, PCWSTR};
@@ -362,9 +398,11 @@ mod windows_print {
     pub fn print_to_printer<R: Runtime>(
         window: &WebviewWindow<R>,
         printer: &str,
+        options: &PrintSettings,
     ) -> Result<(), String> {
         let (tx, rx) = mpsc::channel::<Result<(), String>>();
         let name = printer.to_string();
+        let options = options.clone();
         let start_err: std::sync::Arc<Mutex<Option<String>>> = std::sync::Arc::new(Mutex::new(None));
         let start_slot = start_err.clone();
         window
@@ -372,21 +410,61 @@ mod windows_print {
                 let result = (|| -> windows::core::Result<()> {
                     let controller = wv.controller();
                     let env = wv.environment();
-                    let settings = unsafe {
+                    let print_settings = unsafe {
                         env.cast::<ICoreWebView2Environment6>()?
                             .CreatePrintSettings()?
                     };
                     let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+                    let s2 = unsafe {
+                        print_settings.cast::<ICoreWebView2PrintSettings2>()?
+                    };
                     unsafe {
-                        settings
-                            .cast::<ICoreWebView2PrintSettings2>()?
-                            .SetPrinterName(PCWSTR(wide.as_ptr()))?;
+                        s2.SetPrinterName(PCWSTR(wide.as_ptr()))?;
+                        s2.SetCopies(options.copies.clamp(1, 99) as i32)?;
+                        let color = if matches!(
+                            options.color_mode.as_str(),
+                            "monochrome" | "grayscale" | "gray"
+                        ) {
+                            COREWEBVIEW2_PRINT_COLOR_MODE_GRAYSCALE
+                        } else {
+                            COREWEBVIEW2_PRINT_COLOR_MODE_COLOR
+                        };
+                        s2.SetColorMode(color)?;
+                        let duplex = if matches!(
+                            options.duplex.as_str(),
+                            "duplexLong" | "duplex" | "longEdge"
+                        ) {
+                            COREWEBVIEW2_PRINT_DUPLEX_TWO_SIDED_LONG_EDGE
+                        } else {
+                            COREWEBVIEW2_PRINT_DUPLEX_ONE_SIDED
+                        };
+                        s2.SetDuplex(duplex)?;
+                        let landscape = options.orientation.eq_ignore_ascii_case("landscape");
+                        s2.SetOrientation(if landscape {
+                            COREWEBVIEW2_PRINT_ORIENTATION_LANDSCAPE
+                        } else {
+                            COREWEBVIEW2_PRINT_ORIENTATION_PORTRAIT
+                        })?;
+                        let (pw, ph) = if options.paper_size.eq_ignore_ascii_case("letter") {
+                            (8.5, 11.0)
+                        } else {
+                            (8.27, 11.69)
+                        };
+                        let (w, h) = if landscape { (ph, pw) } else { (pw, ph) };
+                        s2.SetPageWidth(w)?;
+                        s2.SetPageHeight(h)?;
+                        let ranges = options.page_ranges.trim();
+                        if !ranges.is_empty() {
+                            let wr: Vec<u16> =
+                                ranges.encode_utf16().chain(std::iter::once(0)).collect();
+                            s2.SetPageRanges(PCWSTR(wr.as_ptr()))?;
+                        }
                     }
                     let webview = unsafe { controller.CoreWebView2()? };
                     let wv16 = webview.cast::<ICoreWebView2_16>()?;
                     let handler: ICoreWebView2PrintCompletedHandler =
                         PrintDone(Mutex::new(Some(tx))).into();
-                    unsafe { wv16.Print(&settings, &handler) }
+                    unsafe { wv16.Print(&print_settings, &handler) }
                 })();
                 if let Err(e) = result {
                     if let Ok(mut slot) = start_slot.lock() {

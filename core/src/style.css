@@ -1577,7 +1577,9 @@ body.log-hidden #btn-log {
 /* ---------- 列印 ---------- */
 
 .print-card {
-  width: min(460px, calc(100vw - 32px));
+  width: min(520px, calc(100vw - 32px));
+  max-height: calc(100vh - 36px);
+  overflow-y: auto;
 }
 
 .print-doc {
@@ -1585,6 +1587,81 @@ body.log-hidden #btn-log {
   color: var(--muted);
   margin-bottom: 8px;
   overflow-wrap: anywhere;
+}
+
+.print-settings {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  background: #15181d;
+}
+
+.print-settings.disabled {
+  opacity: 0.6;
+}
+
+.print-settings-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-bottom: 8px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.print-settings-hint {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.print-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 10px;
+}
+
+.print-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.print-field select,
+.print-field input {
+  width: 100%;
+  min-width: 0;
+  background: #24282f;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 7px;
+  font: inherit;
+  font-size: 13px;
+}
+
+.print-field input:disabled,
+.print-field select:disabled {
+  opacity: 0.55;
+}
+
+.print-range-row {
+  display: flex;
+  gap: 4px;
+}
+
+.print-range-row select {
+  flex: 0 0 auto;
+  width: auto;
+}
+
+.print-range-row input {
+  flex: 1 1 auto;
 }
 
 .print-status {
