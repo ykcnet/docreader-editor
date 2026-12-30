@@ -3,8 +3,8 @@
 - 更新日期：2026-12-29
 - 專案根目錄：`M:\dev\projects\DocReader-Editor`
 - 遠端：`https://github.com/ykcnet/docreader-editor`（公開，分支 `main`）
-- 版本：`0.1.24`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.24`）
-- 最新 commit：`e702340`（工作區乾淨）
+- 版本：`0.1.25`（已發布：`https://github.com/ykcnet/docreader-editor/releases/tag/v0.1.25`）
+- 最新 commit：`eab3bf1`（工作區乾淨）
 - 進度摘要：PDF 標註（錨定／匯入／改色／批次）、Markdown 四種檢視、
   ODS 重複列欄編輯、舊版 `.doc` 唯讀、新檔（TXT／MD）＋自動存檔＋關閉、
   Android「開啟方式／分享」、DOCX／ODT／PPTX 內嵌圖片顯示、
@@ -12,6 +12,9 @@
   列印（印表機清單＋全格式列印）、墨水屏護眼模式、亮度調整、
   updater 多次發版與雙平台提示、Android 正式簽章金鑰、
   PDF 掃描圖 WASM 解碼、損壞 PDF 自動修復與「此頁無法顯示」浮水印
+- 0.1.25 已發版：Windows 8.42 MB、APK 20.70 MB，均已安裝；列印預覽白底
+  （墨水屏修正 PDF 影像黑底白字反轉）、列印設定自動記住為下次預設、
+  「恢復預設」按鈕還原出廠值
 - 0.1.24 已發版：Windows 8.42 MB、APK 20.70 MB，均已安裝；列印預覽
   （雙欄對話框、實際紙張分頁縮圖與頁碼、預估總頁數與單／雙面張數統計、
   切換紙張／方向／黑白即時更新；TXT 160 行預估 7 頁＝實際輸出 7 頁）
@@ -172,6 +175,9 @@
 | 0.1.24 列印預覽 | 3 頁 PDF 顯示 3 張縮圖（A4 直式／Letter 橫式皆 3 頁）；摘要「預估共 3 頁 · 本次 3 頁 × 1 份＝單面 3 張紙」；自訂 1-2、2 份、雙面→「雙面約 2 張紙」；黑白套用灰階預覽 | `win-print-0124-preview.png` |
 | 0.1.24 分頁準確度 | 160 行 TXT 預估 7 頁；實際 Microsoft Print to PDF 輸出 7 頁 | `win-print-0124-preview-text.png` |
 | 0.1.24 安裝 | Windows `FileVersion=0.1.24`；APK `versionName=0.1.24` | — |
+| 0.1.25 白底預覽（墨水屏） | PDF 預覽頁面像素主色為紙白（206,206,204）非黑底；列印設定區有「恢復預設」 | `win-print-0125-preview-white.png` |
+| 0.1.25 列印預設記憶 | 改 3 份／Letter／橫式／自訂 1-2／雙面／黑白 → localStorage `docreader-print-defaults`；重開列印視窗值保留；按「恢復預設」還原 1／A4／全部／直式／單面／彩色且重開仍為出廠值 | Windows CDP 實測 |
+| 0.1.25 安裝 | Windows `FileVersion=0.1.25`；APK `versionName=0.1.25` | — |
 
 ## [限制] 已知問題
 
@@ -304,6 +310,14 @@
     即時更新摘要；範圍驗證改用 `printPreviewPages`。PDF 頁面圖加
     `max-height:100%; object-fit:contain` 以免橫式被切成多頁。
     實測 PDF 3 頁與 160 行 TXT 7 頁皆與實際輸出相符。
+  - 0.1.25：`.print-preview` 白底；墨水屏下 `.print-preview` 套 `invert(1)`，
+    但 `.print-preview` 內的 `img/canvas/video` 要 `filter:none`（否則 PDF
+    影像會被反轉 3 次變黑底白字）。列印設定以 `PRINT_DEFAULTS_KEY =
+    "docreader-print-defaults"` 存在 localStorage；控制項變更後 250ms
+    `savePrintDefaults()`（份數或自訂範圍格式無效時不覆寫），`openPrintModal`
+    用 `applyPrintDefaults(loadPrintDefaults())` 載入；`#print-reset-defaults`
+    「恢復預設」清除記錄並還原 1 份／all／A4／portrait／simplex／color。
+    提示文字改「套用到所選印表機；變更會記住為下次預設」。
   - Rust `PrintSettings`（`rename_all = "camelCase"`）在 Windows 套到
     `ICoreWebView2PrintSettings2`：`SetCopies`、`SetPageRanges`（空字串略過）、
     `SetColorMode`（monochrome→GRAYSCALE/color→COLOR）、`SetDuplex`（simplex→ONE_SIDED、
